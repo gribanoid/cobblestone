@@ -39,7 +39,7 @@ pub fn EditorArea() -> Element {
 
     use_effect(move || {
         let slug = active.read().clone();
-        let revision = *ctx.editor_revision.read();
+        let revision = (*ctx.editor_revision.read(), *ctx.attachment_revision.read());
         let names = image_names.read().clone();
         let pending = *pending_images.peek();
         if let Some(task) = pending {
@@ -59,7 +59,9 @@ pub fn EditorArea() -> Element {
                     continue;
                 }
                 let source = backend.attachment_src(&name).await;
-                if *ctx.editor_revision.peek() != revision || *active.peek() != slug {
+                if (*ctx.editor_revision.peek(), *ctx.attachment_revision.peek()) != revision
+                    || *active.peek() != slug
+                {
                     return;
                 }
                 if let Ok(src) = source {

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::models::{NoteContent, NoteGraph, NoteInfo, VaultNode};
+use crate::models::{NoteContent, NoteGraph, NoteInfo, TrashEntry, VaultNode};
 
 #[cfg(feature = "desktop")]
 mod direct;
@@ -61,6 +61,9 @@ pub trait VaultBackend: Send + Sync {
 
     /// Delete an attachment by vault-relative path.
     async fn delete_file(&self, path: &str) -> Result<(), String>;
+
+    async fn list_trash(&self) -> Result<Vec<TrashEntry>, String>;
+    async fn restore_trash(&self, id: &str) -> Result<(), String>;
 
     /// Display name of the current vault / project.
     async fn vault_label(&self) -> Result<String, String> {

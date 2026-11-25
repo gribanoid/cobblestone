@@ -59,6 +59,8 @@ fn api_router() -> Router<AppState> {
         .route("/folders/rename", post(api_rename_folder))
         .route("/folders/delete", post(api_delete_folder))
         .route("/files/delete", post(api_delete_file))
+        .route("/trash", get(api_list_trash))
+        .route("/trash/{id}/restore", post(api_restore_trash))
         .route("/search", get(api_search))
         .route("/attachments", post(api_upload_attachment))
         .route("/attachments/{*name}", get(api_get_attachment))
@@ -207,9 +209,15 @@ async fn api_create(
 }
 
 async fn api_delete(State(store): State<AppState>, Path(slug): Path<String>) -> impl IntoResponse {
-    match store.delete(&slug) {
+    match store.trash_note(&slug) {
         Ok(_) => StatusCode::OK.into_response(),
-        Err(_) => (StatusCode::NOT_FOUND, "Note not found").into_response(),
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            (StatusCode::NOT_FOUND, "Note not found").into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
 
@@ -301,7 +309,7 @@ async fn api_delete_folder(
     State(store): State<AppState>,
     Json(body): Json<DeleteFolderBody>,
 ) -> impl IntoResponse {
-    match store.delete_folder(&body.path) {
+    match store.trash_folder(&body.path) {
         Ok(_) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
@@ -311,7 +319,24 @@ async fn api_delete_file(
     State(store): State<AppState>,
     Json(body): Json<DeleteFolderBody>,
 ) -> impl IntoResponse {
-    match store.delete_file(&body.path) {
+    match store.trash_file(&body.path) {
+        Ok(_) => StatusCode::OK.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+async fn api_list_trash(State(store): State<AppState>) -> impl IntoResponse {
+    match store.list_trash() {
+        Ok(entries) => Json(entries).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn api_restore_trash(
+    State(store): State<AppState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    match store.restore_trash(&id) {
         Ok(_) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
@@ -453,6 +478,47 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn http_trash_restores_a_note_to_its_original_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::with_root(dir.path().to_path_buf()).unwrap());
+        store.write("Folder/Note", "Original content").unwrap();
+        let app = api_router().with_state(store.clone());
+        let response = app
+            .clone()
+            .oneshot(
+                Request::delete("/notes/Folder%2FNote")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(!store.exists("Folder/Note"));
+        let response = app
+            .clone()
+            .oneshot(Request::get("/trash").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let entries: Vec<cobblestone_core::TrashEntry> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].original_path, "Folder/Note.md");
+        let response = app
+            .oneshot(
+                Request::post(format!("/trash/{}/restore", entries[0].id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(store.read("Folder/Note").unwrap(), "Original content");
+    }
 
     #[tokio::test]
     async fn creating_an_existing_note_preserves_its_contents() {

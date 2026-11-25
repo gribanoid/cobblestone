@@ -35,6 +35,11 @@ pub enum AppOp {
     },
     ConfirmRename(String),
     ConfirmDelete,
+    RestoreTrash {
+        id: String,
+        project_revision: u64,
+        done: futures::channel::oneshot::Sender<Result<(), String>>,
+    },
     Drop {
         dest: Option<String>,
     },
@@ -112,6 +117,14 @@ async fn dispatch(ctx: AppCtx, backend: SharedBackend, host: Option<SharedPlugin
         AppOp::CreateFolder { name, parent } => create_folder(ctx, backend, name, parent).await,
         AppOp::ConfirmRename(value) => confirm_rename(ctx, backend, value).await,
         AppOp::ConfirmDelete => confirm_delete(ctx, backend).await,
+        AppOp::RestoreTrash {
+            id,
+            project_revision,
+            done,
+        } => {
+            let _ =
+                done.send(crate::actions::restore_trash(ctx, backend, &id, project_revision).await);
+        }
         AppOp::Drop { dest } => apply_drop(ctx, backend, dest).await,
         AppOp::MoveNote { slug, folder } => move_note_to_folder(ctx, backend, slug, folder).await,
         AppOp::Save => {
@@ -148,6 +161,14 @@ async fn dispatch(ctx: AppCtx, backend: SharedBackend, op: AppOp) {
         AppOp::CreateFolder { name, parent } => create_folder(ctx, backend, name, parent).await,
         AppOp::ConfirmRename(value) => confirm_rename(ctx, backend, value).await,
         AppOp::ConfirmDelete => confirm_delete(ctx, backend).await,
+        AppOp::RestoreTrash {
+            id,
+            project_revision,
+            done,
+        } => {
+            let _ =
+                done.send(crate::actions::restore_trash(ctx, backend, &id, project_revision).await);
+        }
         AppOp::Drop { dest } => apply_drop(ctx, backend, dest).await,
         AppOp::MoveNote { slug, folder } => move_note_to_folder(ctx, backend, slug, folder).await,
         AppOp::Save => {

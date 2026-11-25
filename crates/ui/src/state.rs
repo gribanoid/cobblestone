@@ -57,6 +57,8 @@ pub struct AppCtx {
     pub editor_insert: Signal<Option<String>>,
     /// Bumps when the active editor document is opened, cleared or replaced.
     pub editor_revision: Signal<u64>,
+    /// Invalidate images when an attachment is trashed or restored.
+    pub attachment_revision: Signal<u64>,
     /// Changes on successful vault switches to reject queued attachment requests.
     pub project_revision: Signal<u64>,
     /// Source / Live Preview / Reading (vault-style).
@@ -102,6 +104,7 @@ impl AppCtx {
             focus_search_gen: use_signal(|| 0u64),
             editor_insert: use_signal(|| None),
             editor_revision: use_signal(|| 0),
+            attachment_revision: use_signal(|| 0),
             project_revision: use_signal(|| 0),
             editor_mode: use_signal(EditorMode::default),
             editor_preferences: use_signal(EditorPreferences::default),
@@ -284,6 +287,8 @@ pub enum ModalState {
     },
     /// Project / vault switcher.
     Projects,
+    /// Restore items removed from the current project.
+    Trash,
     /// App settings (theme, shortcuts, plugins entry).
     Settings,
     /// First-party plugin command palette.
