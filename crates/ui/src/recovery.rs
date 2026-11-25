@@ -222,7 +222,7 @@ pub(crate) async fn restore(mut ctx: AppCtx, backend: SharedBackend) {
 }
 
 async fn restore_session(mut ctx: AppCtx, backend: SharedBackend, session: Session) -> bool {
-    let mut draft = match read_draft(&session.path) {
+    let draft = match read_draft(&session.path) {
         Ok(Some(draft)) => draft,
         Ok(None) => return false,
         Err(e) => {
@@ -230,7 +230,15 @@ async fn restore_session(mut ctx: AppCtx, backend: SharedBackend, session: Sessi
             return false;
         }
     };
-    let disk = backend.get_note(&draft.slug).await.ok();
+    let disk = match backend.get_note_if_exists(&draft.slug).await {
+        Ok(disk) => disk,
+        Err(error) => {
+            ctx.show_error(format!(
+                "Could not check the saved note for recovery: {error}"
+            ));
+            return false;
+        }
+    };
     let rendered = content_with_title(&draft.content, draft.title.trim());
     if disk.as_ref().is_some_and(|note| note.content == rendered) {
         let _ = session.clear();
@@ -240,18 +248,23 @@ async fn restore_session(mut ctx: AppCtx, backend: SharedBackend, session: Sessi
         .as_ref()
         .is_none_or(|note| note.content != draft.saved_content);
     if conflict {
-        // Keep externally changed/deleted files intact. Create a separate note
-        // with no-clobber semantics before making the recovered text editable.
-        match recovery_copy(backend.clone(), &draft).await {
-            Ok((slug, title, content)) => {
-                draft.slug = slug;
-                draft.title = title.clone();
-                draft.persisted_title = title;
-                draft.saved_content = content;
+        match crate::actions::create_draft_copy(&backend, &draft.title, &draft.content).await {
+            Ok(note) => {
+                let slug = note.slug.clone();
+                crate::actions::apply_disk_note(ctx, note);
+                ctx.editor_mode
+                    .set(ctx.editor_preferences.peek().editing_mode());
+                if let Err(error) = session.clear() {
+                    ctx.show_error(format!("Recovered draft could not be retired: {error}"));
+                }
+                ctx.show_notice("Recovered unsaved changes into a separate note");
+                crate::actions::reload_tree(ctx, backend.clone()).await;
+                crate::actions::refresh_graph(ctx, backend, &slug).await;
+                return true;
             }
-            Err(e) => {
+            Err(error) => {
                 ctx.show_error(format!(
-                    "Draft is safe in .cobblestone/recovery; recovery failed: {e}"
+                    "Draft is safe in .cobblestone/recovery; recovery failed: {error}"
                 ));
                 return false;
             }
@@ -272,52 +285,9 @@ async fn restore_session(mut ctx: AppCtx, backend: SharedBackend, session: Sessi
     {
         ctx.show_error(format!("Recovered draft could not be retired: {e}"));
     }
-    ctx.show_notice(if conflict {
-        "Recovered unsaved changes into a separate note. The original file was left untouched."
-    } else {
-        "Recovered your unsaved changes. Save the note when you are ready."
-    });
+    ctx.show_notice("Recovered your unsaved changes. Save the note when you are ready.");
     crate::actions::reload_tree(ctx, backend).await;
     true
-}
-
-async fn recovery_copy(
-    backend: SharedBackend,
-    draft: &Draft,
-) -> Result<(String, String, String), String> {
-    let base: String = draft
-        .title
-        .chars()
-        .take(60)
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let base = if base.trim().is_empty() {
-        "Note"
-    } else {
-        base.trim()
-    };
-    for index in 1..=1000 {
-        let title = if index == 1 {
-            format!("{base} (recovered)")
-        } else {
-            format!("{base} (recovered {index})")
-        };
-        match backend.create_note(&title, None).await {
-            Ok(slug) => {
-                let content = format!("# {title}\n\n");
-                return Ok((slug, title, content));
-            }
-            Err(_) if backend.get_note(&title).await.is_ok() => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err("Too many recovered notes with the same title".into())
 }
 
 #[cfg(test)]

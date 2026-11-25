@@ -20,9 +20,23 @@ pub use http::HttpApi;
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait VaultBackend: Send + Sync {
     async fn list_tree(&self) -> Result<Vec<VaultNode>, String>;
-    async fn get_note(&self, slug: &str) -> Result<NoteContent, String>;
+    async fn get_note_if_exists(&self, slug: &str) -> Result<Option<NoteContent>, String>;
+    async fn get_note(&self, slug: &str) -> Result<NoteContent, String> {
+        self.get_note_if_exists(slug)
+            .await?
+            .ok_or_else(|| format!("Note '{slug}' not found"))
+    }
     async fn save_note(&self, slug: &str, content: &str) -> Result<(), String>;
-    async fn create_note(&self, title: &str, folder: Option<&str>) -> Result<String, String>;
+    async fn create_note(&self, title: &str, folder: Option<&str>) -> Result<String, String> {
+        self.create_note_with_content(title, folder, &format!("# {title}\n\n"))
+            .await
+    }
+    async fn create_note_with_content(
+        &self,
+        title: &str,
+        folder: Option<&str>,
+        content: &str,
+    ) -> Result<String, String>;
     async fn create_folder(&self, path: &str) -> Result<(), String>;
     async fn move_note(&self, slug: &str, folder: Option<&str>) -> Result<String, String>;
     async fn move_folder(&self, path: &str, dest_parent: Option<&str>) -> Result<String, String>;
