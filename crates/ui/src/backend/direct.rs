@@ -184,7 +184,7 @@ impl VaultBackend for DirectStore {
     }
 
     async fn switch_vault(&self, path: &str) -> Result<(), String> {
-        let path = Path::new(path).canonicalize().map_err(|e| e.to_string())?;
+        let path = existing_project_folder(path)?;
         let mut cfg = ProjectsConfig::load().map_err(|e| e.to_string())?;
         let name = cfg
             .projects
@@ -222,14 +222,27 @@ impl VaultBackend for DirectStore {
     }
 
     async fn add_project(&self, name: &str, path: &str) -> Result<(), String> {
-        if !Path::new(path).is_absolute() {
-            return Err("Enter an absolute folder path".into());
-        }
-        std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
+        let path = existing_project_folder(path)?;
         let mut cfg = ProjectsConfig::load().map_err(|e| e.to_string())?;
-        cfg.add(name, path).map_err(|e| e.to_string())?;
+        cfg.add(name, &path).map_err(|e| e.to_string())?;
         cfg.save().map_err(|e| e.to_string())
     }
+}
+
+fn existing_project_folder(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = Path::new(path);
+    if !path.is_absolute() {
+        return Err("Enter an absolute folder path".into());
+    }
+    let folder = path
+        .canonicalize()
+        .map_err(|e| format!("Project folder is unavailable: {} ({e})", path.display()))?;
+    if !folder.is_dir() {
+        return Err(format!("Project path is not a folder: {}", path.display()));
+    }
+    std::fs::read_dir(&folder)
+        .map_err(|e| format!("Cannot read project folder: {} ({e})", path.display()))?;
+    Ok(folder)
 }
 
 fn mime_from_name(name: &str) -> &'static str {
@@ -273,4 +286,38 @@ fn base64_encode(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod project_tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_projects_do_not_switch_or_recreate_missing_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::with_root(root.path().to_owned()).unwrap();
+        store.write("Note", "Keep the current project").unwrap();
+        let backend = DirectStore::new(store);
+        let missing = root.path().join("offline-vault");
+        let file = root.path().join("not-a-directory");
+        std::fs::write(&file, "file").unwrap();
+        futures::executor::block_on(async {
+            let initial = backend.vault_path().await.unwrap();
+            for path in [
+                missing.to_str().unwrap(),
+                file.to_str().unwrap(),
+                "relative/path",
+            ] {
+                assert!(backend.add_project("Unavailable", path).await.is_err());
+                assert!(backend.switch_vault(path).await.is_err());
+                assert_eq!(backend.vault_path().await.unwrap(), initial);
+                assert_eq!(
+                    backend.get_note("Note").await.unwrap().content,
+                    "Keep the current project"
+                );
+            }
+            assert!(!missing.exists());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "file");
+        });
+    }
 }

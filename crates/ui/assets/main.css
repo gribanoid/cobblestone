@@ -1117,6 +1117,10 @@ input, textarea { font: inherit; outline: none; color: inherit }
   font-size: 13px; font-weight: 600; color: var(--text);
   margin: 4px 0 6px;
 }
+.project-folder-picker {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-bottom: 12px; padding: 7px 10px;
+}
 .projects-modal .modal-actions {
   margin-top: 4px;
   flex: 0 0 auto;
