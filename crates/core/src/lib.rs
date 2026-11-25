@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 
 mod projects;
+mod trash;
 
 pub use projects::{ProjectEntry, ProjectsConfig, resolve_vault_root};
+pub use trash::{TrashEntry, TrashKind};
 
 use std::fs;
 use std::io::Write;
