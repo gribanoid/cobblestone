@@ -123,10 +123,9 @@ Shipped:
 
 **Next:**
 
-1. Graph view and reload on filesystem changes
-2. Add built-in actions and keyboard navigation to the command palette
-3. Open projects with the OS folder picker
-4. Show plugin availability in the web interface
+1. Refresh the vault tree when closed notes or attachments change on disk
+2. Jump to headings and blocks from wikilinks
+3. Graph view and plugin availability in the web interface
 
 ### `cobblestone-desktop`
 
@@ -162,13 +161,14 @@ Shipped:
 
 Completed reliability work: atomic saves and no-clobber moves, archive validation
 before restore, per-session desktop draft recovery, and pre-save checks for
-external changes. The editor bridge and these failure paths have regression tests.
+external changes. Desktop reloads the active clean note and offers conflict
+recovery for drafts. The graphical app can send items to Trash and restore them,
+the command palette supports keyboard navigation, and desktop can choose project
+folders using the native picker. The failure paths have regression tests.
 
-1. External-change detection and conflict recovery. Watch the active vault; reload clean notes, preserve dirty drafts, and offer both versions when another editor changes the same file. Cover deletion and rename during editing.
-2. Trash and undo for destructive actions. Restore deleted notes, folders, and attachments with their original paths; never overwrite a later file with the same name.
-3. Command palette navigation. Keyboard selection and built-in create, search, switch-project and settings commands, with shortcuts discoverable in settings.
-4. Native folder picker for projects. Handle unavailable drives and duplicate paths without changing the active project on failure.
-5. Wikilink destinations. Scroll to headings/blocks; preview and optionally update inbound links when a note moves or is renamed.
+1. Watch the whole vault for filesystem changes. Refresh search and the tree for new, moved and deleted paths even when no note is open. Preserve unsaved drafts during refresh.
+2. Wikilink destinations. Scroll to headings and blocks. Preview proposed updates to inbound links before applying a move or rename.
+3. Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
 
 Release checks: workspace tests, desktop and WASM Clippy, JavaScript editor-bridge tests, and a temporary-vault smoke test covering save/reopen, project switching, images, Unicode editing, and backup/restore. Keep destructive checks away from a user's real vault.
 
