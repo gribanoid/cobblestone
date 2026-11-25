@@ -59,20 +59,25 @@ impl ProjectsConfig {
         if name.is_empty() {
             bail!("Project name cannot be empty");
         }
-        let path = path.as_ref().canonicalize()?;
+        if self.projects.iter().any(|p| p.name == name) {
+            bail!("Project name is already registered: {name}");
+        }
+        let path = path.as_ref().canonicalize().with_context(|| {
+            format!("Project folder is unavailable: {}", path.as_ref().display())
+        })?;
         if !path.is_dir() {
             bail!("Project path is not a directory: {}", path.display());
         }
+        fs::read_dir(&path)
+            .with_context(|| format!("Cannot read project folder: {}", path.display()))?;
         let path_s = path
             .to_str()
             .context("Project path is not valid UTF-8")?
             .to_owned();
-        if self
-            .projects
-            .iter()
-            .any(|p| p.name == name || p.path == path_s)
-        {
-            bail!("Project already registered: {name}");
+        if self.projects.iter().any(|p| {
+            p.path == path_s || Path::new(&p.path).canonicalize().ok().as_ref() == Some(&path)
+        }) {
+            bail!("Project folder is already registered: {}", path.display());
         }
         self.projects.push(ProjectEntry { name, path: path_s });
         Ok(())
@@ -132,4 +137,56 @@ pub fn resolve_vault_root() -> Result<PathBuf> {
         return Ok(path);
     }
     Ok(default)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_rejects_missing_directories_and_regular_files_without_mutating_config() {
+        let root = tempfile::tempdir().unwrap();
+        let mut config = ProjectsConfig::default();
+        let missing = root.path().join("unavailable-drive");
+        assert!(config.add("Missing", &missing).is_err());
+        assert!(!missing.exists());
+        let file = root.path().join("file.md");
+        fs::write(&file, "note").unwrap();
+        assert!(config.add("File", &file).is_err());
+        assert!(config.projects.is_empty());
+        assert!(config.last_opened.is_none());
+    }
+
+    #[test]
+    fn add_rejects_duplicate_names_and_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let mut config = ProjectsConfig::default();
+        config.add(" Vault ", root.path()).unwrap();
+        config.set_last_opened("Vault");
+        assert!(config.add("Vault", other.path()).is_err());
+        assert!(config.add("Other name", root.path().join(".")).is_err());
+        assert_eq!(config.projects.len(), 1);
+        assert_eq!(config.last_opened.as_deref(), Some("Vault"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn add_recognizes_a_registered_path_through_its_symlink_alias() {
+        let root = tempfile::tempdir().unwrap();
+        let alias = root.path().join("alias");
+        let folder = root.path().join("vault");
+        fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+        // Older/manually edited registry entries may retain a symlink path.
+        let mut config = ProjectsConfig {
+            projects: vec![ProjectEntry {
+                name: "Alias".into(),
+                path: alias.to_str().unwrap().into(),
+            }],
+            last_opened: Some("Alias".into()),
+        };
+        assert!(config.add("Same vault", &folder).is_err());
+        assert_eq!(config.projects.len(), 1);
+    }
 }

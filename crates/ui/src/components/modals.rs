@@ -157,6 +157,7 @@ fn CommandPaletteModal() -> Element {
 }
 
 #[component]
+#[cfg(feature = "desktop")]
 fn ProjectsModal() -> Element {
     let mut ctx = use_context::<AppCtx>();
     let ops = use_context::<Ops>();
@@ -165,14 +166,16 @@ fn ProjectsModal() -> Element {
     let mut new_name = use_signal(String::new);
     let mut new_path = use_signal(String::new);
     let mut current_path = use_signal(String::new);
+    let mut pending = use_signal(|| false);
 
     use_effect({
         let backend = backend.clone();
         move || {
             let backend = backend.clone();
             spawn(async move {
-                if let Ok(list) = backend.list_projects().await {
-                    projects.set(list);
+                match backend.list_projects().await {
+                    Ok(list) => projects.set(list),
+                    Err(e) => ctx.show_error(e),
                 }
                 if let Ok(p) = backend.vault_path().await {
                     current_path.set(p);
@@ -184,7 +187,10 @@ fn ProjectsModal() -> Element {
     rsx! {
         div { class: "modal-backdrop", id: "projects-modal", style: "display:flex",
             div { class: "modal projects-modal",
-                h3 { "Projects" }
+                role: "dialog",
+                aria_modal: "true",
+                aria_labelledby: "projects-title",
+                h3 { id: "projects-title", "Projects" }
                 p { class: "modal-hint", "Open a Markdown folder as a Cobblestone project (local vault)." }
                 div { class: "projects-list",
                     for (name, path) in projects.read().clone() {
@@ -195,6 +201,7 @@ fn ProjectsModal() -> Element {
                                 button {
                                     class: if active { "project-row active" } else { "project-row" },
                                     r#type: "button",
+                                    disabled: *pending.read() || *ctx.busy.read() || active,
                                     onclick: move |_| {
                                         ops.send(AppOp::SwitchVault(path_open.clone()));
                                     },
@@ -205,12 +212,15 @@ fn ProjectsModal() -> Element {
                         }
                     }
                 }
-                h4 { class: "projects-create-title", "Create / open folder" }
-                p { class: "modal-hint", "Or click a project above to switch. Both fields are required to add a new one." }
+                h4 { class: "projects-create-title", "Open a folder" }
+                p { class: "modal-hint", "Choose an existing folder or enter its full path. Give it a name to add it to your projects." }
+                ProjectFolderPicker { new_name, new_path, current_path, pending }
                 input {
                     class: "modal-input",
                     r#type: "text",
                     placeholder: "Project name",
+                    aria_label: "Project name",
+                    disabled: *pending.read() || *ctx.busy.read(),
                     value: "{new_name}",
                     oninput: move |e| new_name.set(e.value()),
                 }
@@ -218,6 +228,8 @@ fn ProjectsModal() -> Element {
                     class: "modal-input",
                     r#type: "text",
                     placeholder: "Absolute folder path",
+                    aria_label: "Absolute folder path",
+                    disabled: *pending.read() || *ctx.busy.read(),
                     value: "{new_path}",
                     oninput: move |e| new_path.set(e.value()),
                 }
@@ -229,7 +241,9 @@ fn ProjectsModal() -> Element {
                     }
                     button {
                         class: "tb-btn primary",
+                        disabled: *pending.read() || *ctx.busy.read(),
                         onclick: move |_| {
+                            if *pending.peek() || *ctx.busy.peek() { return; }
                             let name = new_name.peek().trim().to_string();
                             let path = new_path.peek().trim().to_string();
                             if name.is_empty() || path.is_empty() {
@@ -239,11 +253,17 @@ fn ProjectsModal() -> Element {
                             let backend = backend.clone();
                             let ops = ops;
                             let mut ctx = ctx;
+                            pending.set(true);
                             spawn(async move {
                                 if let Err(e) = backend.add_project(&name, &path).await {
+                                    pending.set(false);
                                     ctx.show_error(e);
                                     return;
                                 }
+                                if let Ok(list) = backend.list_projects().await {
+                                    projects.set(list);
+                                }
+                                pending.set(false);
                                 ops.send(AppOp::SwitchVault(path));
                             });
                         },
@@ -252,6 +272,76 @@ fn ProjectsModal() -> Element {
                 }
             }
         }
+    }
+}
+
+#[component]
+#[cfg(not(feature = "desktop"))]
+fn ProjectsModal() -> Element {
+    let mut ctx = use_context::<AppCtx>();
+    rsx! {
+        div { class: "modal-backdrop",
+            div { class: "modal", role: "dialog", aria_modal: "true", aria_labelledby: "projects-title",
+                h3 { id: "projects-title", "Projects" }
+                p { "The browser uses the project selected when starting cb web. Switch projects in the desktop app or restart the server with another project." }
+                div { class: "modal-actions",
+                    button {
+                        class: "tb-btn",
+                        onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                        onclick: move |_| ctx.modal.set(ModalState::None),
+                        "Close"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+#[cfg(feature = "desktop")]
+fn ProjectFolderPicker(
+    mut new_name: Signal<String>,
+    mut new_path: Signal<String>,
+    current_path: Signal<String>,
+    mut pending: Signal<bool>,
+) -> Element {
+    let mut ctx = use_context::<AppCtx>();
+    rsx! {
+            button {
+                class: "tb-btn project-folder-picker",
+                r#type: "button",
+                disabled: *pending.read() || *ctx.busy.read(),
+                onclick: move |_| {
+                    if *pending.peek() || *ctx.busy.peek() { return; }
+                    pending.set(true);
+                    let initial = if new_path.peek().trim().is_empty() {
+                        current_path.peek().clone()
+                    } else { new_path.peek().clone() };
+                    let window = dioxus::desktop::window();
+                    let mut dialog = rfd::AsyncFileDialog::new()
+                        .set_title("Choose a project folder")
+                        .set_parent(&*window.window);
+                    if std::path::Path::new(&initial).is_dir() {
+                        dialog = dialog.set_directory(initial);
+                    }
+                    spawn(async move {
+                        if let Some(folder) = dialog.pick_folder().await {
+                            if let Some(path) = folder.path().to_str() {
+                                new_path.set(path.to_owned());
+                                if new_name.peek().trim().is_empty() {
+                                    let name = folder.path().file_name().and_then(|s| s.to_str()).unwrap_or("Project");
+                                    new_name.set(name.to_owned());
+                                }
+                            } else {
+                                ctx.show_error("The selected folder path is not valid UTF-8");
+                            }
+                        }
+                        pending.set(false);
+                    });
+                },
+                crate::icons::IconFolder {}
+                "Choose folder…"
+            }
     }
 }
 

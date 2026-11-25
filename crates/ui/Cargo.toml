@@ -30,6 +30,7 @@ desktop  = [
     "dep:tokio",
     "dep:arboard",
     "dep:tempfile",
+    "dep:rfd",
     "cobblestone-editor/desktop",
 ]
 
@@ -53,6 +54,7 @@ gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
 tokio = { version = "1", optional = true, features = ["time", "rt"] }
 arboard = { version = "3", optional = true }
 tempfile = { version = "3", optional = true }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"], optional = true }
 cobblestone-editor = { path = "../editor" }
 
 [dev-dependencies]
