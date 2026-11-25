@@ -27,6 +27,12 @@ pub struct NoteContent {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct TrashEntry {
+    pub id: String,
+    pub original_path: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LinkedNote {
     pub slug: String,

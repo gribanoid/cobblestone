@@ -5,7 +5,7 @@ use gloo_net::http::Request;
 use serde::Deserialize;
 
 use super::VaultBackend;
-use crate::models::{NoteContent, NoteGraph, NoteInfo, VaultNode};
+use crate::models::{NoteContent, NoteGraph, NoteInfo, TrashEntry, VaultNode};
 
 #[derive(Clone, Default)]
 pub struct HttpApi;
@@ -85,6 +85,14 @@ struct PathResp {
 
 #[async_trait(?Send)]
 impl VaultBackend for HttpApi {
+    async fn list_trash(&self) -> Result<Vec<TrashEntry>, String> {
+        api_json("GET", "/api/trash", None).await
+    }
+
+    async fn restore_trash(&self, id: &str) -> Result<(), String> {
+        let path = format!("/api/trash/{}/restore", urlencoding(id));
+        api_empty("POST", &path, None).await
+    }
     async fn list_tree(&self) -> Result<Vec<VaultNode>, String> {
         api_json("GET", "/api/tree", None).await
     }

@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use super::settings::SettingsModal;
+use super::trash::TrashModal;
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, ModalState, RenameKind};
 
@@ -16,6 +17,7 @@ pub fn Modals() -> Element {
         ModalState::Rename { kind, value } => rsx! { RenameModal { kind, value } },
         ModalState::Delete { title, message, .. } => rsx! { DeleteModal { title, message } },
         ModalState::Projects => rsx! { ProjectsModal {} },
+        ModalState::Trash => rsx! { TrashModal {} },
         ModalState::Settings => rsx! { SettingsModal {} },
         ModalState::CommandPalette => rsx! { CommandPaletteModal {} },
         ModalState::PromptValue {
@@ -536,7 +538,7 @@ fn DeleteModal(title: String, message: String) -> Element {
                     button {
                         class: "tb-btn danger",
                         onclick: move |_| ops.send(AppOp::ConfirmDelete),
-                        "Delete"
+                        "Move to Trash"
                     }
                 }
             }

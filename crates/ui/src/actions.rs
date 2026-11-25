@@ -806,8 +806,9 @@ pub async fn confirm_delete(mut ctx: AppCtx, backend: SharedBackend) {
             match backend.delete_note(&slug).await {
                 Ok(()) => {
                     if ctx.active_slug.peek().as_deref() == Some(slug.as_str()) {
-                        clear_editor(ctx);
+                        note_was_trashed(ctx);
                     }
+                    ctx.show_notice("Note moved to Trash");
                     reload_tree(ctx, backend).await;
                 }
                 Err(e) => ctx.show_error(e),
@@ -819,7 +820,7 @@ pub async fn confirm_delete(mut ctx: AppCtx, backend: SharedBackend) {
                 if let Some(slug) = active
                     && slug.starts_with(&format!("{path}/"))
                 {
-                    clear_editor(ctx);
+                    note_was_trashed(ctx);
                 }
                 let expanded: HashSet<String> = ctx
                     .expanded
@@ -829,15 +830,47 @@ pub async fn confirm_delete(mut ctx: AppCtx, backend: SharedBackend) {
                     .cloned()
                     .collect();
                 ctx.expanded.set(expanded);
+                *ctx.attachment_revision.write() += 1;
+                ctx.show_notice("Folder moved to Trash");
                 reload_tree(ctx, backend).await;
             }
             Err(e) => ctx.show_error(e),
         },
         DeleteKind::File { path } => match backend.delete_file(&path).await {
-            Ok(()) => reload_tree(ctx, backend).await,
+            Ok(()) => {
+                *ctx.attachment_revision.write() += 1;
+                ctx.show_notice("File moved to Trash");
+                reload_tree(ctx, backend).await;
+            }
             Err(e) => ctx.show_error(e),
         },
     }
+}
+
+fn note_was_trashed(ctx: AppCtx) {
+    // Web requests yield, so the editor can receive another edit after the
+    // pre-delete save. Let the user recover it instead of clearing the editor.
+    if *ctx.is_dirty.peek() {
+        set_disk_change(ctx, Some(DiskChange::Missing));
+    } else {
+        clear_editor(ctx);
+    }
+}
+
+pub async fn restore_trash(
+    mut ctx: AppCtx,
+    backend: SharedBackend,
+    id: &str,
+    project_revision: u64,
+) -> Result<(), String> {
+    if *ctx.project_revision.peek() != project_revision {
+        return Err("Project changed. Reopen Trash and try again.".into());
+    }
+    backend.restore_trash(id).await?;
+    *ctx.attachment_revision.write() += 1;
+    reload_tree(ctx, backend).await;
+    ctx.show_notice("Restored from Trash");
+    Ok(())
 }
 
 pub async fn move_note_to_folder(
@@ -1530,26 +1563,24 @@ pub fn handle_context_action(mut ctx: AppCtx, action: ContextAction) {
         ContextAction::DeleteNote { slug } => {
             ctx.modal.set(ModalState::Delete {
                 kind: DeleteKind::Note { slug },
-                title: "Delete note?".into(),
-                message:
-                    "This will permanently remove the note from disk. This action cannot be undone."
-                        .into(),
+                title: "Move note to Trash?".into(),
+                message: "You can restore it from the command palette or Settings.".into(),
             });
         }
         ContextAction::DeleteFolder { path } => {
             ctx.modal.set(ModalState::Delete {
                 kind: DeleteKind::Folder { path },
-                title: "Delete folder?".into(),
-                message: "This will permanently delete the folder and everything inside it.".into(),
+                title: "Move folder to Trash?".into(),
+                message: "The folder and its contents can be restored together.".into(),
             });
         }
         ContextAction::DeleteFile { path } => {
             let name = path.rsplit('/').next().unwrap_or(&path).to_string();
             ctx.modal.set(ModalState::Delete {
                 kind: DeleteKind::File { path },
-                title: "Delete file?".into(),
+                title: "Move file to Trash?".into(),
                 message: format!(
-                    "'{name}' will be permanently removed from disk. Notes that embed it will show a missing image."
+                    "Notes that embed '{name}' will show a missing image until you restore it."
                 ),
             });
         }

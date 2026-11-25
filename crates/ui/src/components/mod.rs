@@ -10,6 +10,7 @@ mod modals;
 mod panel;
 mod settings;
 mod sidebar;
+mod trash;
 pub mod tree;
 
 pub use context_menu::ContextMenu;

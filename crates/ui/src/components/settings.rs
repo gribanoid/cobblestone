@@ -134,12 +134,22 @@ pub(super) fn SettingsModal() -> Element {
                                 Section::Projects => rsx! {
                                     SettingRow {
                                         title: "Vault folders",
-                                        description: "Add a local folder or switch to another project.",
+                                        description: "Add an existing local folder or switch to another project.",
                                         button {
                                             class: "tb-btn settings-button",
                                             r#type: "button",
                                             onclick: move |_| ctx.modal.set(ModalState::Projects),
                                             "Manage projects"
+                                        }
+                                    }
+                                    SettingRow {
+                                        title: "Trash",
+                                        description: "Restore recently deleted notes and files from this project.",
+                                        button {
+                                            class: "tb-btn settings-button",
+                                            r#type: "button",
+                                            onclick: move |_| ctx.modal.set(ModalState::Trash),
+                                            "Open trash"
                                         }
                                     }
                                 },

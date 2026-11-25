@@ -8,7 +8,7 @@ use cobblestone_core::{ProjectsConfig, Store};
 use cobblestone_plugin_host::{SharedPluginHost, bootstrap_builtins_shared};
 
 use super::VaultBackend;
-use crate::models::{NoteContent, NoteGraph, NoteInfo, VaultNode};
+use crate::models::{NoteContent, NoteGraph, NoteInfo, TrashEntry, VaultNode};
 
 pub struct DirectStore {
     store: Mutex<Arc<Mutex<Store>>>,
@@ -117,7 +117,7 @@ impl VaultBackend for DirectStore {
     }
 
     async fn delete_note(&self, slug: &str) -> Result<(), String> {
-        self.with_store(|s| s.delete(slug).map_err(|e| e.to_string()))
+        self.with_store(|s| s.trash_note(slug).map(|_| ()).map_err(|e| e.to_string()))
     }
 
     async fn rename_note(&self, slug: &str, title: &str) -> Result<String, String> {
@@ -129,7 +129,7 @@ impl VaultBackend for DirectStore {
     }
 
     async fn delete_folder(&self, path: &str) -> Result<(), String> {
-        self.with_store(|s| s.delete_folder(path).map_err(|e| e.to_string()))
+        self.with_store(|s| s.trash_folder(path).map(|_| ()).map_err(|e| e.to_string()))
     }
 
     async fn search_notes(&self, query: &str) -> Result<Vec<NoteInfo>, String> {
@@ -167,7 +167,27 @@ impl VaultBackend for DirectStore {
     }
 
     async fn delete_file(&self, path: &str) -> Result<(), String> {
-        self.with_store(|s| s.delete_file(path).map_err(|e| e.to_string()))
+        self.with_store(|s| s.trash_file(path).map(|_| ()).map_err(|e| e.to_string()))
+    }
+
+    async fn list_trash(&self) -> Result<Vec<TrashEntry>, String> {
+        self.with_store(|s| {
+            s.list_trash()
+                .map(|entries| {
+                    entries
+                        .into_iter()
+                        .map(|entry| TrashEntry {
+                            id: entry.id,
+                            original_path: entry.original_path,
+                        })
+                        .collect()
+                })
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    async fn restore_trash(&self, id: &str) -> Result<(), String> {
+        self.with_store(|s| s.restore_trash(id).map(|_| ()).map_err(|e| e.to_string()))
     }
 
     async fn vault_label(&self) -> Result<String, String> {

@@ -998,6 +998,13 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .modal p { font-size: 13px; color: var(--subtext); margin-bottom: 20px; line-height: 1.6 }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .modal-actions .tb-btn { padding: 6px 16px }
+.trash-modal { width: 490px }
+.trash-list { list-style: none; padding: 0; margin: 0 0 14px }
+.trash-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.trash-list li span { min-width: 0; overflow-wrap: anywhere }
 .modal-input {
   display: block; width: 100%; box-sizing: border-box;
   background: var(--surface2); border: 1px solid var(--border);
