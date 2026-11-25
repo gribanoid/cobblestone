@@ -16,7 +16,7 @@ use crate::icons::{
 use crate::markdown::{embed_image_names, render_note_body};
 use crate::models::NoteInfo;
 use crate::ops::{AppOp, Ops};
-use crate::state::{AppCtx, EditorMode, ModalState};
+use crate::state::{AppCtx, DiskChange, EditorMode, ModalState};
 
 #[component]
 pub fn EditorArea() -> Element {
@@ -146,13 +146,22 @@ pub fn EditorArea() -> Element {
     }
 
     let mode = *editor_mode.read();
+    let disk_change = ctx.disk_change.read();
+    let save_status = if disk_change.is_some() {
+        "Disk change detected"
+    } else if *is_dirty.read() {
+        "Unsaved changes"
+    } else {
+        "Saved"
+    };
     let view_action = if mode.is_editing() {
         "Open reading view"
     } else {
         "Edit note"
     };
     let slug = active.peek().clone().unwrap_or_default();
-    let note_key = format!("{slug}:{}", ctx.editor_revision.read());
+    let editor_revision = *ctx.editor_revision.read();
+    let note_key = format!("{slug}:{editor_revision}");
     let preview_html = if mode == EditorMode::Reading {
         let body = content.read().clone();
         let srcs = image_srcs.read().clone();
@@ -205,8 +214,8 @@ pub fn EditorArea() -> Element {
                             "edit-indicator saved"
                         },
                         id: "save-indicator",
-                        title: if *is_dirty.read() { "Saving…" } else { "Saved" },
-                        "aria-label": if *is_dirty.read() { "Saving…" } else { "Saved" },
+                        title: save_status,
+                        "aria-label": save_status,
                     }
                     button {
                         class: "icon-btn",
@@ -245,6 +254,45 @@ pub fn EditorArea() -> Element {
                             panel_open.set(next);
                         },
                         IconPanelRight {}
+                    }
+                }
+            }
+            if let Some(change) = disk_change.as_ref() {
+                section { class: "disk-conflict", aria_label: "Changes on disk",
+                    p { role: "status",
+                        if matches!(change, DiskChange::Missing) {
+                            "This note was moved or deleted on disk."
+                        } else {
+                            "This note changed on disk. Autosave is paused."
+                        }
+                    }
+                    if let DiskChange::Modified(note) = change {
+                        details {
+                            summary { "View version on disk" }
+                            pre { "{note.content}" }
+                        }
+                    }
+                    div { class: "disk-conflict-actions",
+                        if *is_dirty.read() {
+                            button {
+                                class: "tb-btn primary",
+                                r#type: "button",
+                                onclick: move |_| ops.send(AppOp::ResolveDiskChange { keep_draft: true, editor_revision }),
+                                "Save draft as a copy"
+                            }
+                        }
+                        button {
+                            class: "tb-btn",
+                            r#type: "button",
+                            onclick: move |_| ops.send(AppOp::ResolveDiskChange { keep_draft: false, editor_revision }),
+                            if matches!(change, DiskChange::Missing) {
+                                "Discard draft and close"
+                            } else if *is_dirty.read() {
+                                "Discard draft and reload"
+                            } else {
+                                "Reload from disk"
+                            }
+                        }
                     }
                 }
             }

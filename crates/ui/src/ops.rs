@@ -45,6 +45,10 @@ pub enum AppOp {
     Save,
     SwitchVault(String),
     ToggleReading,
+    ResolveDiskChange {
+        keep_draft: bool,
+        editor_revision: u64,
+    },
     AttachImage {
         request: ImageAttachment,
         complete: futures::channel::oneshot::Sender<()>,
@@ -72,7 +76,23 @@ pub fn spawn_ops(ctx: AppCtx, backend: SharedBackend) -> Ops {
         #[cfg(feature = "desktop")]
         let host = host.clone();
         async move {
-            while let Some(op) = rx.next().await {
+            loop {
+                #[cfg(feature = "desktop")]
+                let op = {
+                    use futures::future::{Either, select};
+                    let tick = tokio::time::sleep(std::time::Duration::from_secs(2));
+                    futures::pin_mut!(tick);
+                    match select(rx.next(), tick).await {
+                        Either::Left((op, _)) => op,
+                        Either::Right(_) => {
+                            crate::actions::check_external_note(ctx, backend.clone()).await;
+                            continue;
+                        }
+                    }
+                };
+                #[cfg(not(feature = "desktop"))]
+                let op = rx.next().await;
+                let Some(op) = op else { break };
                 #[cfg(feature = "desktop")]
                 dispatch(ctx, backend.clone(), host.clone(), op).await;
                 #[cfg(not(feature = "desktop"))]
@@ -99,6 +119,14 @@ async fn dispatch(ctx: AppCtx, backend: SharedBackend, host: Option<SharedPlugin
         }
         AppOp::SwitchVault(path) => switch_vault(ctx, backend, path).await,
         AppOp::ToggleReading => toggle_reading(ctx),
+        AppOp::ResolveDiskChange {
+            keep_draft,
+            editor_revision,
+        } => {
+            if editor_revision == *ctx.editor_revision.peek() {
+                crate::actions::resolve_disk_change(ctx, backend, keep_draft).await;
+            }
+        }
         AppOp::AttachImage { request, complete } => {
             attach_image(ctx, backend, request).await;
             let _ = complete.send(());
@@ -127,6 +155,14 @@ async fn dispatch(ctx: AppCtx, backend: SharedBackend, op: AppOp) {
         }
         AppOp::SwitchVault(path) => switch_vault(ctx, backend, path).await,
         AppOp::ToggleReading => toggle_reading(ctx),
+        AppOp::ResolveDiskChange {
+            keep_draft,
+            editor_revision,
+        } => {
+            if editor_revision == *ctx.editor_revision.peek() {
+                crate::actions::resolve_disk_change(ctx, backend, keep_draft).await;
+            }
+        }
         AppOp::AttachImage { request, complete } => {
             attach_image(ctx, backend, request).await;
             let _ = complete.send(());

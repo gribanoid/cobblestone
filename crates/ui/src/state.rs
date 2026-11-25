@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use dioxus::prelude::*;
 
-use crate::models::{NoteGraph, NoteInfo, SearchHit, VaultNode};
+use crate::models::{NoteContent, NoteGraph, NoteInfo, SearchHit, VaultNode};
 use crate::recent::RecentNotes;
 use crate::theme::Theme;
 
@@ -29,6 +29,7 @@ pub struct AppCtx {
     pub persisted_title: Signal<String>,
     /// Last successfully read or saved file, used to detect recovery conflicts.
     pub saved_content: Signal<String>,
+    pub disk_change: Signal<Option<DiskChange>>,
     pub project_path: Signal<Option<String>>,
     #[cfg(feature = "desktop")]
     pub(crate) recovery_session: Signal<Option<std::sync::Arc<crate::recovery::Session>>>,
@@ -80,6 +81,7 @@ impl AppCtx {
             active_content: use_signal(String::new),
             persisted_title: use_signal(String::new),
             saved_content: use_signal(String::new),
+            disk_change: use_signal(|| None),
             project_path: use_signal(|| None),
             #[cfg(feature = "desktop")]
             recovery_session: use_signal(|| None),
@@ -125,6 +127,12 @@ impl AppCtx {
             self.context_menu.set(None);
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DiskChange {
+    Modified(NoteContent),
+    Missing,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

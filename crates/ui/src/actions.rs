@@ -8,13 +8,13 @@ use dioxus::prelude::*;
 use cobblestone_plugin_api::WorkspaceApi;
 
 use crate::backend::SharedBackend;
-use crate::models::NoteGraph;
 use crate::models::SearchHit;
+use crate::models::{NoteContent, NoteGraph};
 use crate::ops::{AppOp, Ops};
 use crate::recent::{self, RecentNotes};
 use crate::state::{
-    AppCtx, ContextAction, ContextMenuItem, ContextMenuState, DeleteKind, DragPayload, ModalState,
-    RenameKind,
+    AppCtx, ContextAction, ContextMenuItem, ContextMenuState, DeleteKind, DiskChange, DragPayload,
+    ModalState, RenameKind,
 };
 use crate::timeutil::delay_ms;
 use crate::util::{
@@ -222,10 +222,13 @@ pub async fn flush_save(mut ctx: AppCtx, backend: SharedBackend) -> bool {
 }
 
 async fn check_saved_content(mut ctx: AppCtx, backend: SharedBackend, slug: &str) -> bool {
-    match backend.get_note(slug).await {
-        Ok(note) if note.content == *ctx.saved_content.peek() => true,
-        Ok(_) => {
-            ctx.show_error("This note changed on disk. Saving was stopped to preserve both versions. Your unsaved edits are still in the editor.");
+    match backend.get_note_if_exists(slug).await {
+        Ok(Some(note)) if note.content == *ctx.saved_content.peek() => {
+            set_disk_change(ctx, None);
+            true
+        }
+        Ok(note) => {
+            set_disk_change(ctx, Some(disk_change(note)));
             false
         }
         Err(e) => {
@@ -235,6 +238,170 @@ async fn check_saved_content(mut ctx: AppCtx, backend: SharedBackend, slug: &str
             false
         }
     }
+}
+
+fn disk_change(note: Option<NoteContent>) -> DiskChange {
+    note.map_or(DiskChange::Missing, DiskChange::Modified)
+}
+
+fn set_disk_change(mut ctx: AppCtx, change: Option<DiskChange>) {
+    if *ctx.disk_change.peek() != change {
+        ctx.disk_change.set(change);
+    }
+}
+
+pub(crate) fn apply_disk_note(mut ctx: AppCtx, note: NoteContent) {
+    *ctx.editor_revision.write() += 1;
+    *ctx.dirty_gen.write() += 1;
+    ctx.active_slug.set(Some(note.slug));
+    ctx.active_title.set(note.title.clone());
+    ctx.persisted_title.set(note.title);
+    ctx.active_content.set(strip_leading_heading(&note.content));
+    ctx.saved_content.set(note.content);
+    ctx.disk_change.set(None);
+    ctx.is_dirty.set(false);
+    ctx.graph.set(None);
+    ctx.editor_insert.set(None);
+}
+
+/// Check only the active document, without scanning or reindexing the vault
+/// when its contents have stayed the same.
+#[cfg(feature = "desktop")]
+pub async fn check_external_note(mut ctx: AppCtx, backend: SharedBackend) {
+    if *ctx.modal.peek() != ModalState::None {
+        return;
+    }
+    let Some(slug) = ctx.active_slug.peek().clone() else {
+        return;
+    };
+    let Ok(note) = backend.get_note_if_exists(&slug).await else {
+        return;
+    };
+    if note
+        .as_ref()
+        .is_some_and(|note| note.content == *ctx.saved_content.peek())
+    {
+        set_disk_change(ctx, None);
+        return;
+    }
+    if *ctx.is_dirty.peek() {
+        set_disk_change(ctx, Some(disk_change(note)));
+        return;
+    }
+    if let Some(note) = note {
+        apply_disk_note(ctx, note);
+        refresh_graph(ctx, backend.clone(), &slug).await;
+        ctx.show_notice("Reloaded changes from disk");
+    } else {
+        clear_editor(ctx);
+        ctx.show_notice("The open note was moved or deleted on disk");
+    }
+    reload_tree(ctx, backend).await;
+}
+
+pub async fn resolve_disk_change(mut ctx: AppCtx, backend: SharedBackend, keep_draft: bool) {
+    if ctx.disk_change.peek().is_none() {
+        return;
+    }
+    let Some(slug) = ctx.active_slug.peek().clone() else {
+        return;
+    };
+    let revision = *ctx.dirty_gen.peek();
+    let note = if keep_draft {
+        let title = ctx.active_title.peek().clone();
+        let body = ctx.active_content.peek().clone();
+        match create_draft_copy(&backend, &title, &body).await {
+            Ok(note) => Some(note),
+            Err(error) => {
+                ctx.show_error(format!("Could not save a copy: {error}"));
+                return;
+            }
+        }
+    } else {
+        match backend.get_note_if_exists(&slug).await {
+            Ok(note) => note,
+            Err(error) => {
+                ctx.show_error(error);
+                return;
+            }
+        }
+    };
+    if revision != *ctx.dirty_gen.peek() {
+        if keep_draft {
+            ctx.show_notice("Saved a copy. Your newer edits are still in the editor.");
+            reload_tree(ctx, backend).await;
+        } else {
+            ctx.show_error("The draft changed while checking the disk version. Try again.");
+        }
+        return;
+    }
+    #[cfg(feature = "desktop")]
+    crate::recovery::clear(ctx);
+    if let Some(note) = note {
+        let slug = note.slug.clone();
+        apply_disk_note(ctx, note);
+        if keep_draft {
+            recent::record(ctx, &slug).await;
+            ctx.show_notice("Saved your draft as a separate note");
+        }
+        refresh_graph(ctx, backend.clone(), &slug).await;
+    } else {
+        clear_editor(ctx);
+    }
+    reload_tree(ctx, backend).await;
+}
+
+pub(crate) async fn create_draft_copy(
+    backend: &SharedBackend,
+    title: &str,
+    body: &str,
+) -> Result<NoteContent, String> {
+    let base: String = title
+        .chars()
+        .take(60)
+        .map(|c| {
+            if c == '/' || c == '\\' || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let base = if base.trim().is_empty() {
+        "Note"
+    } else {
+        base.trim()
+    };
+    for index in 1..=1000 {
+        let title = if index == 1 {
+            format!("{base} (recovered)")
+        } else {
+            format!("{base} (recovered {index})")
+        };
+        let content = content_with_title(body, &title);
+        match backend
+            .create_note_with_content(&title, None, &content)
+            .await
+        {
+            Ok(slug) => {
+                return Ok(NoteContent {
+                    slug,
+                    title,
+                    content,
+                });
+            }
+            Err(_)
+                if backend
+                    .get_note_if_exists(&title)
+                    .await
+                    .is_ok_and(|note| note.is_some()) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err("Too many recovered notes with the same title".into())
 }
 
 // Predict only the title change we requested. Reading a new baseline after
@@ -286,15 +453,7 @@ pub async fn open_note(mut ctx: AppCtx, backend: SharedBackend, slug: String) {
                 ctx.busy.set(false);
                 return;
             }
-            *ctx.editor_revision.write() += 1;
-            ctx.active_slug.set(Some(slug.clone()));
-            ctx.active_title.set(note.title.clone());
-            ctx.persisted_title.set(note.title);
-            ctx.active_content.set(strip_leading_heading(&note.content));
-            ctx.saved_content.set(note.content);
-            ctx.is_dirty.set(false);
-            ctx.graph.set(None);
-            ctx.editor_insert.set(None);
+            apply_disk_note(ctx, note);
             ctx.editor_mode
                 .set(ctx.editor_preferences.peek().editing_mode());
             recent::record(ctx, &slug).await;
@@ -781,6 +940,7 @@ pub fn clear_editor(mut ctx: AppCtx) {
     ctx.active_content.set(String::new());
     ctx.persisted_title.set(String::new());
     ctx.saved_content.set(String::new());
+    ctx.disk_change.set(None);
     ctx.graph.set(None);
     ctx.is_dirty.set(false);
     ctx.editor_insert.set(None);
@@ -1161,6 +1321,91 @@ mod tests {
                     backend.get_note("Note").await.unwrap().content,
                     "# Note\n\nExternal edit"
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn external_reload_and_conflict_copy_preserve_both_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("Note", "# Note\n\nOriginal").unwrap();
+        store
+            .write("Note (recovered)", "Previous recovery")
+            .unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                open_note(ctx, backend.clone(), "Note".into()).await;
+                backend
+                    .save_note("Note", "# Note\n\nFrom disk")
+                    .await
+                    .unwrap();
+                check_external_note(ctx, backend.clone()).await;
+                assert_eq!(&*ctx.active_content.peek(), "From disk");
+                ctx.active_content.set("Local edits".into());
+                ctx.is_dirty.set(true);
+                backend
+                    .save_note("Note", "# Note\n\nNew disk text")
+                    .await
+                    .unwrap();
+                assert!(!flush_save(ctx, backend.clone()).await);
+                assert!(matches!(
+                    &*ctx.disk_change.peek(),
+                    Some(DiskChange::Modified(_))
+                ));
+                resolve_disk_change(ctx, backend.clone(), true).await;
+                assert_eq!(
+                    ctx.active_slug.peek().as_deref(),
+                    Some("Note (recovered 2)")
+                );
+                assert!(!*ctx.is_dirty.peek());
+                assert_eq!(
+                    backend.get_note("Note").await.unwrap().content,
+                    "# Note\n\nNew disk text"
+                );
+                assert_eq!(
+                    backend.get_note("Note (recovered)").await.unwrap().content,
+                    "Previous recovery"
+                );
+                assert_eq!(
+                    backend
+                        .get_note("Note (recovered 2)")
+                        .await
+                        .unwrap()
+                        .content,
+                    "# Note (recovered 2)\n\nLocal edits"
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn missing_dirty_note_is_not_recreated_by_autosave() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("Note", "# Note\n\nOriginal").unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                open_note(ctx, backend.clone(), "Note".into()).await;
+                ctx.active_content.set("Local edits".into());
+                ctx.is_dirty.set(true);
+                std::fs::rename(dir.path().join("Note.md"), dir.path().join("External.md"))
+                    .unwrap();
+                assert!(!flush_save(ctx, backend.clone()).await);
+                assert_eq!(*ctx.disk_change.peek(), Some(DiskChange::Missing));
+                assert_eq!(&*ctx.active_content.peek(), "Local edits");
+                assert!(!dir.path().join("Note.md").exists());
+                resolve_disk_change(ctx, backend.clone(), false).await;
+                assert!(ctx.active_slug.peek().is_none());
+                assert!(dir.path().join("External.md").exists());
             });
         });
     }

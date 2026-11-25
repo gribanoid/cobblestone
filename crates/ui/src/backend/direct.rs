@@ -55,19 +55,30 @@ impl VaultBackend for DirectStore {
         })
     }
 
-    async fn get_note(&self, slug: &str) -> Result<NoteContent, String> {
+    async fn get_note_if_exists(&self, slug: &str) -> Result<Option<NoteContent>, String> {
         self.with_store(|store| {
-            let content = store.read(slug).map_err(|e| e.to_string())?;
+            let content = match store.read(slug) {
+                Ok(content) => content,
+                Err(error) => {
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    {
+                        return Ok(None);
+                    }
+                    return Err(error.to_string());
+                }
+            };
             let title = content
                 .lines()
                 .find(|l| l.starts_with("# "))
                 .map(|l| l.trim_start_matches("# ").to_string())
                 .unwrap_or_else(|| slug.to_string());
-            Ok(NoteContent {
+            Ok(Some(NoteContent {
                 slug: slug.to_string(),
                 title,
                 content,
-            })
+            }))
         })
     }
 
@@ -75,7 +86,12 @@ impl VaultBackend for DirectStore {
         self.with_store(|s| s.write(slug, content).map_err(|e| e.to_string()))
     }
 
-    async fn create_note(&self, title: &str, folder: Option<&str>) -> Result<String, String> {
+    async fn create_note_with_content(
+        &self,
+        title: &str,
+        folder: Option<&str>,
+        content: &str,
+    ) -> Result<String, String> {
         self.with_store(|store| {
             let slug = store
                 .note_id_from_title(folder, title)
@@ -83,8 +99,7 @@ impl VaultBackend for DirectStore {
             if store.exists(&slug) {
                 return Err(format!("Note '{slug}' already exists"));
             }
-            let content = format!("# {title}\n\n");
-            store.create(&slug, &content).map_err(|e| e.to_string())?;
+            store.create(&slug, content).map_err(|e| e.to_string())?;
             Ok(slug)
         })
     }

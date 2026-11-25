@@ -89,9 +89,19 @@ impl VaultBackend for HttpApi {
         api_json("GET", "/api/tree", None).await
     }
 
-    async fn get_note(&self, slug: &str) -> Result<NoteContent, String> {
+    async fn get_note_if_exists(&self, slug: &str) -> Result<Option<NoteContent>, String> {
         let path = format!("/api/notes/{}", urlencoding(slug));
-        api_json("GET", &path, None).await
+        let response = Request::get(&path)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if response.status() == 404 {
+            return Ok(None);
+        }
+        if !response.ok() {
+            return Err(response.text().await.map_err(|e| e.to_string())?);
+        }
+        response.json().await.map(Some).map_err(|e| e.to_string())
     }
 
     async fn save_note(&self, slug: &str, content: &str) -> Result<(), String> {
@@ -104,11 +114,16 @@ impl VaultBackend for HttpApi {
         .await
     }
 
-    async fn create_note(&self, title: &str, folder: Option<&str>) -> Result<String, String> {
+    async fn create_note_with_content(
+        &self,
+        title: &str,
+        folder: Option<&str>,
+        content: &str,
+    ) -> Result<String, String> {
         let resp: SlugResp = api_json(
             "PUT",
             "/api/notes",
-            Some(serde_json::json!({ "title": title, "folder": folder })),
+            Some(serde_json::json!({ "title": title, "folder": folder, "content": content })),
         )
         .await?;
         Ok(resp.slug)

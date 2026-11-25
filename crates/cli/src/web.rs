@@ -126,7 +126,13 @@ async fn api_get(State(store): State<AppState>, Path(slug): Path<String>) -> imp
             })
             .into_response()
         }
-        Err(_) => (StatusCode::NOT_FOUND, "Note not found").into_response(),
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            (StatusCode::NOT_FOUND, "Note not found").into_response()
+        }
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
@@ -174,6 +180,7 @@ async fn api_update(
 struct CreateBody {
     title: String,
     folder: Option<String>,
+    content: Option<String>,
 }
 
 async fn api_create(
@@ -187,7 +194,9 @@ async fn api_create(
     if store.exists(&slug) {
         return (StatusCode::CONFLICT, "Note already exists").into_response();
     }
-    let content = format!("# {}\n\n", body.title);
+    let content = body
+        .content
+        .unwrap_or_else(|| format!("# {}\n\n", body.title));
     match store.create(&slug, &content) {
         Ok(_) => Json(serde_json::json!({ "slug": slug })).into_response(),
         Err(_) if store.exists(&slug) => {

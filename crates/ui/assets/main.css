@@ -451,6 +451,16 @@ input, textarea { font: inherit; outline: none; color: inherit }
   stroke: currentColor;
 }
 .icon-btn:hover { background: var(--surface2); color: var(--text) }
+.disk-conflict {
+  padding: 10px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}
+.disk-conflict details { margin-top: 6px; color: var(--subtext) }
+.disk-conflict pre { max-height: 22vh; overflow: auto; white-space: pre-wrap }
+.disk-conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px }
 .editor-wrap {
   position: relative;
   flex: 1;
