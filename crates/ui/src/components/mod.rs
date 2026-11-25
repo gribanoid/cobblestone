@@ -2,6 +2,8 @@
 
 mod brand;
 mod codemirror;
+mod command_palette;
+pub(crate) mod commands;
 mod context_menu;
 mod drag_preview;
 mod editor;

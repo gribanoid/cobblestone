@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 
+use super::commands::BuiltinCommand;
 use crate::icons::{IconFolder, IconSettings, IconSquarePen, IconSunMoon};
 use crate::state::{AppCtx, AppIcon, EditorPreferences, ModalState};
 
@@ -155,19 +156,25 @@ pub(super) fn SettingsModal() -> Element {
                                 },
                                 Section::Shortcuts => rsx! {
                                     SettingRow {
-                                        title: "Toggle reading view",
-                                        description: "Switch between editing and reading the current note.",
-                                        kbd { "⌘ / Ctrl + E" }
-                                    }
-                                    SettingRow {
-                                        title: "Save note",
-                                        description: "Write the current changes to disk.",
-                                        kbd { "⌘ / Ctrl + S" }
-                                    }
-                                    SettingRow {
                                         title: "Command palette",
-                                        description: "Search for available commands.",
-                                        kbd { "⌘ / Ctrl + P" }
+                                        description: "Search application actions and available plugin commands.",
+                                        kbd { "Cmd/Ctrl + P" }
+                                    }
+                                    for command in BuiltinCommand::ALL {
+                                        SettingRow {
+                                            title: command.title(),
+                                            description: command.description(),
+                                            if let Some(shortcut) = command.shortcut() {
+                                                kbd { "{shortcut}" }
+                                            } else {
+                                                span { class: "settings-shortcut-hint", "Via command palette" }
+                                            }
+                                        }
+                                    }
+                                    SettingRow {
+                                        title: "Navigate commands",
+                                        description: "Use arrow keys to select, Enter to run and Escape to close.",
+                                        kbd { "↑ ↓ · Enter · Esc" }
                                     }
                                 },
                             }

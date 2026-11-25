@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::{AttachTarget, ImageAttachment};
 use crate::backend::SharedBackend;
+use crate::components::commands::BuiltinCommand;
 use crate::components::{ContextMenu, DragPreview, EditorArea, Modals, RightPanel, Sidebar};
 use crate::ops::{AppOp, spawn_ops};
 use crate::state::{AppCtx, AppIcon, EditorPreferences};
@@ -216,23 +217,19 @@ pub fn App() -> Element {
             "data-dirty": "{ctx.is_dirty}",
             tabindex: "0",
             onkeydown: move |e| {
+                if e.is_composing() { return; }
                 if e.data().key() == Key::Escape {
                     ctx.dismiss_overlays();
                 }
                 let m = e.modifiers();
-                if (m.meta() || m.ctrl()) && e.code() == Code::KeyS {
-                    e.prevent_default();
-                    ops.send(AppOp::Save);
-                }
-                // ⌘E / Ctrl+E — toggle Reading ↔ last editing mode.
-                if (m.meta() || m.ctrl()) && e.code() == Code::KeyE {
-                    e.prevent_default();
-                    ops.send(AppOp::ToggleReading);
-                }
-                // ⌘P — plugin command palette.
-                if (m.meta() || m.ctrl()) && e.code() == Code::KeyP {
-                    e.prevent_default();
-                    ctx.modal.set(crate::state::ModalState::CommandPalette);
+                if (m.meta() || m.ctrl()) && !m.alt() {
+                    if e.code() == Code::KeyP && !m.shift() {
+                        e.prevent_default();
+                        ctx.modal.set(crate::state::ModalState::CommandPalette);
+                    } else if let Some(command) = BuiltinCommand::from_shortcut(e.code(), m.shift()) {
+                        e.prevent_default();
+                        command.run(ctx, ops);
+                    }
                 }
             },
             Sidebar {}

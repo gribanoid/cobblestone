@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT */
+
+.command-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(560px, 100%);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 48px var(--shadow);
+}
+.command-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.command-header h2 { font-size: 16px; font-weight: 600; }
+.command-dialog .modal-input { flex-shrink: 0; margin-bottom: 8px; }
+.command-results { overflow-y: auto; min-height: 0; }
+.command-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.command-option[aria-selected="true"] { background: var(--surface2); border-color: var(--accent); }
+.command-name { min-width: 0; overflow-wrap: anywhere; }
+.command-dialog kbd { color: var(--subtext); font: 11px ui-monospace, monospace; white-space: nowrap; }
+.command-option kbd { flex-shrink: 0; }
+.command-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--subtext);
+  font-size: 11px;
+}
+.command-footer kbd { color: var(--text); }
+.command-empty { margin: 16px 10px; color: var(--subtext); }
+.command-dialog :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 440px) {
+  .command-option { flex-wrap: wrap; gap: 4px 12px; }
+}
