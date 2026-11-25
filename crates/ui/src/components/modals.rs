@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 
+use super::command_palette::CommandPaletteModal;
 use super::settings::SettingsModal;
 use super::trash::TrashModal;
 use crate::ops::{AppOp, Ops};
@@ -75,82 +76,6 @@ fn PromptValueModal(title: String, default_value: String, pending_command: Strin
                             });
                         },
                         "OK"
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn CommandPaletteModal() -> Element {
-    let mut ctx = use_context::<AppCtx>();
-    let ops = use_context::<Ops>();
-    let mut filter = use_signal(String::new);
-    let commands = use_signal(Vec::<(String, String)>::new);
-
-    #[cfg(feature = "desktop")]
-    {
-        use cobblestone_plugin_host::SharedPluginHost;
-        let mut commands = commands;
-        let host = try_use_context::<SharedPluginHost>();
-        use_effect(move || {
-            if let Some(host) = host.clone()
-                && let Ok(h) = host.lock()
-            {
-                let mut list = h.list_commands();
-                list.sort_by(|a, b| a.1.cmp(&b.1));
-                commands.set(list);
-            }
-        });
-    }
-
-    let q = filter.read().trim().to_lowercase();
-    let shown: Vec<(String, String)> = commands
-        .read()
-        .iter()
-        .filter(|(id, name)| {
-            q.is_empty() || id.to_lowercase().contains(&q) || name.to_lowercase().contains(&q)
-        })
-        .cloned()
-        .collect();
-
-    rsx! {
-        div { class: "modal-backdrop", id: "command-palette", style: "display:flex",
-            div { class: "modal projects-modal",
-                h3 { "Commands" }
-                p { class: "modal-hint", "First-party plugin commands (⌘P). Also: cb plugin run <id>" }
-                input {
-                    class: "modal-input",
-                    r#type: "text",
-                    placeholder: "Filter…",
-                    value: "{filter}",
-                    onmounted: move |e| { drop(e.data().set_focus(true)); },
-                    oninput: move |e| filter.set(e.value()),
-                }
-                div { class: "projects-list",
-                    for (id, name) in shown {
-                        {
-                            let id_run = id.clone();
-                            rsx! {
-                                button {
-                                    class: "project-row",
-                                    r#type: "button",
-                                    onclick: move |_| {
-                                        ops.send(AppOp::RunPluginCommand(id_run.clone()));
-                                    },
-                                    div { class: "project-row-name", "{name}" }
-                                    div { class: "project-row-path", "{id}" }
-                                }
-                            }
-                        }
-                    }
-                }
-                div { class: "modal-actions",
-                    button {
-                        class: "tb-btn",
-                        onclick: move |_| ctx.modal.set(ModalState::None),
-                        "Close"
                     }
                 }
             }
