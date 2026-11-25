@@ -97,11 +97,17 @@ choose line numbers, line wrapping, tab width, or the Rust Live Preview beta.
 Use `Ctrl+E` / `⌘E` to switch between editing and reading.
 
 The desktop app journals unsaved edits in `.cobblestone/recovery` inside the
-project. After an interrupted session, it recovers a draft on the next launch;
-if the original file changed or was deleted, it creates a separate recovered
-note. Each running instance owns its own journal. Saving stops if the file has
-changed externally, preserving the editor's draft; a conflict-resolution dialog
-is planned. The web app warns before leaving a page with unsaved edits.
+project and reloads clean, open notes when they change on disk. After an
+interrupted session it recovers the draft. If the original changed or was
+deleted, recovery creates a separate note. When saving detects a disk change,
+the editor lets you view the disk version, save a copy of your draft, or discard
+the draft and reload. The web app warns before leaving a page with unsaved edits.
+
+The desktop **Projects** dialog can choose an existing folder using the system
+picker or a manually entered path. In the graphical app, deleted notes, folders
+and attachments go to the project's Trash. Open it from the command palette or
+**Settings → Projects** to restore items to their original paths. The CLI
+command `cb rm` still deletes permanently after confirmation.
 
 To rebuild the bundled CodeMirror asset after changing its source, run
 `npm ci` and `npm run build` in `crates/ui/codemirror`. Cargo uses the checked-in
@@ -112,6 +118,9 @@ Wikilinks (`[[Note Title]]`) appear in the info panel and open matching notes fr
 | Shortcut | Action |
 |----------|--------|
 | `Ctrl+S` / `⌘S` | Save current note |
+| `Ctrl+P` / `⌘P` | Open the command palette. Use arrows and Enter to run a command. |
+| `Ctrl+N` / `⌘N` | Create a note |
+| `Ctrl+Shift+F` / `⌘⇧F` | Focus sidebar search |
 | `Tab` (in CodeMirror) | Indent using the configured width |
 
 ### Web — `cb web`
