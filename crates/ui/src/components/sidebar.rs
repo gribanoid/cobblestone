@@ -3,7 +3,6 @@
 use dioxus::prelude::*;
 
 use crate::actions::{reveal_folder, schedule_search, toggle_expand_all};
-use crate::components::brand::BrandIcon;
 use crate::components::tree::VaultTree;
 use crate::icons::{
     IconArrowUpDown, IconCheck, IconChevronsUpDown, IconFile, IconFolder, IconFolderPlus,
@@ -60,12 +59,11 @@ pub fn Sidebar() -> Element {
                 button {
                     class: "vault-switcher",
                     r#type: "button",
-                    title: "Switch project",
-                    aria_label: "Switch project",
+                    title: "Switch vault",
+                    aria_label: "Switch vault ({project_label})",
                     onclick: move |_| {
                         ctx.modal.set(ModalState::Projects);
                     },
-                    BrandIcon {}
                     span { class: "vault-switcher-name", "{project_label}" }
                     span { class: "vault-switcher-chevron", aria_hidden: "true",
                         IconChevronsUpDown {}

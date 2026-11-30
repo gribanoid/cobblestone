@@ -40,7 +40,6 @@ pub struct AppCtx {
     /// Bumps on every edit; autosave only commits if gen still matches.
     pub dirty_gen: Signal<u64>,
     pub theme: Signal<Theme>,
-    pub app_icon: Signal<Option<AppIcon>>,
     pub error: Signal<Option<String>>,
     /// Soft plugin/host notices (toast).
     pub notice: Signal<Option<String>>,
@@ -95,7 +94,6 @@ impl AppCtx {
             is_dirty: use_signal(|| false),
             dirty_gen: use_signal(|| 0u64),
             theme: use_signal(Theme::load),
-            app_icon: use_signal(|| None),
             error: use_signal(|| None),
             notice: use_signal(|| None),
             busy: use_signal(|| false),
@@ -112,7 +110,7 @@ impl AppCtx {
             project_revision: use_signal(|| 0),
             editor_mode: use_signal(EditorMode::default),
             editor_preferences: use_signal(EditorPreferences::default),
-            project_label: use_signal(|| "Cobblestone".into()),
+            project_label: use_signal(|| "Vault".into()),
         };
         use_context_provider(|| ctx);
         ctx
@@ -140,23 +138,6 @@ impl AppCtx {
 pub enum DiskChange {
     Modified(NoteContent),
     Missing,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AppIcon {
-    #[default]
-    Cobblestones,
-    Classic,
-}
-
-impl AppIcon {
-    pub fn persist(self) {
-        let eval = document::eval(
-            r#"try { localStorage.setItem('cb-app-icon', JSON.stringify(await dioxus.recv())); } catch (_) {}"#,
-        );
-        let _ = eval.send(self);
-    }
 }
 
 /// How the vault file tree is ordered in the sidebar.

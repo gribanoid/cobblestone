@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
 pub(crate) mod attachment;
-mod brand;
 mod codemirror;
 mod command_palette;
 pub(crate) mod commands;
