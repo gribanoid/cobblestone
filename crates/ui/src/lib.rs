@@ -12,6 +12,8 @@ pub mod actions;
 pub mod app;
 pub mod backend;
 pub mod components;
+#[cfg(feature = "desktop")]
+mod desktop;
 pub mod icons;
 pub mod markdown;
 pub mod models;
@@ -26,6 +28,11 @@ pub mod util;
 
 pub use app::App;
 pub use backend::{SharedBackend, VaultBackend};
+
+#[cfg(feature = "desktop")]
+pub fn launch_desktop_with_chooser() {
+    dioxus::LaunchBuilder::desktop().launch(desktop::DesktopApp);
+}
 
 /// Launch the desktop UI with a direct `Store` backend and first-party plugins.
 #[cfg(feature = "desktop")]

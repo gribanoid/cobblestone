@@ -18,6 +18,8 @@ Use it as a **personal knowledge base**, a **todo list**, a **daily journal**, o
 
 Native window via **Dioxus** on top of `cobblestone-core` — full Rust stack, no Node/Electron.
 
+On launch, choose a saved vault, create the default vault in `~/Documents/CobblestoneVault`, or open a folder of Markdown files using the system folder picker or its absolute path. The last opened vault appears first. Set `CB_DIR` to open a specific vault directly.
+
 ```bash
 git clone https://github.com/gribanoid/cobblestone
 cd cobblestone
@@ -86,7 +88,7 @@ To see how Cargo features combine across dependencies, run `cargo tree -p cb --l
 
 | | Cobblestone |
 |---|---|
-| **Storage** | Plain `.md` files in `~/.cobblestone` (nested folders supported) |
+| **Storage** | Plain `.md` files in your selected vault (nested folders supported) |
 | **Privacy** | 100% local — nothing leaves your machine |
 | **Interfaces** | Native desktop app · Browser UI · Terminal CLI |
 | **License** | MIT |
@@ -157,7 +159,7 @@ Open `http://127.0.0.1:3000` if the browser doesn't open automatically.
 Notes are plain UTF-8 Markdown — readable and editable with any tool:
 
 ```
-~/.cobblestone/
+~/Documents/CobblestoneVault/
   shopping-list.md
   ideas/
     project-alpha.md
