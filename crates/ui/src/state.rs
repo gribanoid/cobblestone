@@ -19,6 +19,7 @@ pub struct AppCtx {
     pub notes: Signal<Vec<NoteInfo>>,
     pub(crate) recent_notes: Signal<RecentNotes>,
     pub search_results: Signal<Option<Vec<SearchHit>>>,
+    pub sidebar_search: Signal<bool>,
     pub search_query: Signal<String>,
     /// Bumps on every search input; async workers check before applying results.
     pub search_gen: Signal<u64>,
@@ -76,6 +77,7 @@ impl AppCtx {
             notes: use_signal(Vec::new),
             recent_notes: use_signal(RecentNotes::default),
             search_results: use_signal(|| None),
+            sidebar_search: use_signal(|| false),
             search_query: use_signal(String::new),
             search_gen: use_signal(|| 0u64),
             expanded: use_signal(HashSet::new),

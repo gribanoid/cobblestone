@@ -54,9 +54,6 @@ pub fn VaultTree(nodes: Vec<VaultNode>) -> Element {
             },
             oncontextmenu: move |e| {
                 e.prevent_default();
-                if !ctx.search_query.read().trim().is_empty() {
-                    return;
-                }
                 open_context_menu(
                     ctx,
                     e.data().client_coordinates().x,

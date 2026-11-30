@@ -125,6 +125,7 @@ pub async fn run_search(
         }
         Err(e) => {
             if seq == *ctx.search_gen.peek() {
+                ctx.search_results.set(Some(Vec::new()));
                 ctx.show_error(e);
             }
         }
@@ -163,10 +164,7 @@ pub fn reveal_folder(mut ctx: AppCtx, path: String) {
         let mut expanded = ctx.expanded.write();
         expand_folder_path(&mut expanded, &path);
     }
-    ctx.search_query.set(String::new());
-    ctx.search_results.set(None);
-    let mut g = ctx.search_gen.write();
-    *g += 1;
+    ctx.sidebar_search.set(false);
 }
 
 async fn remap_tabs_and_history(mut ctx: AppCtx, from: &str, to: &str, folder: bool) {
@@ -538,6 +536,7 @@ pub async fn switch_vault(mut ctx: AppCtx, backend: SharedBackend, path: String)
             ctx.tree.write().clear();
             clear_editor(ctx);
             ctx.tabs.set(WorkspaceTabs::default());
+            ctx.sidebar_search.set(false);
             ctx.search_query.set(String::new());
             ctx.search_results.set(None);
             *ctx.search_gen.write() += 1;
@@ -747,8 +746,7 @@ pub async fn create_note(
     };
     match created {
         Ok(slug) => {
-            ctx.search_query.set(String::new());
-            ctx.search_results.set(None);
+            ctx.sidebar_search.set(false);
             if let Some(f) = &folder {
                 ctx.expanded.write().insert(f.clone());
             }
@@ -1190,6 +1188,7 @@ pub fn mark_dirty(mut ctx: AppCtx, ops: Ops) {
 
 pub fn schedule_search(mut ctx: AppCtx, ops: Ops, query: String) {
     ctx.search_query.set(query);
+    ctx.search_results.set(None);
     let seq = {
         let mut g = ctx.search_gen.write();
         *g += 1;
@@ -1762,7 +1761,11 @@ pub fn handle_context_action(mut ctx: AppCtx, action: ContextAction) {
             }
             ctx.modal.set(ModalState::NewNote {
                 folder,
-                title: ctx.search_query.peek().trim().to_string(),
+                title: if *ctx.sidebar_search.peek() {
+                    ctx.search_query.peek().trim().to_string()
+                } else {
+                    String::new()
+                },
             });
         }
         ContextAction::NewFolder { parent } => {
