@@ -72,7 +72,7 @@ pub fn Sidebar() -> Element {
                         aria_label: "New note",
                         onclick: move |_| {
                             sort_open.set(false);
-                            ctx.modal.set(ModalState::NewNote {
+                            ops.send(AppOp::CreateNote {
                                 folder: None,
                                 title: search.read().trim().to_string(),
                             });

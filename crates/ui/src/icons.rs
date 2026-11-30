@@ -3,6 +3,19 @@
 use dioxus::prelude::*;
 
 #[component]
+pub fn IconSearch() -> Element {
+    rsx! {
+        svg {
+            class: "lucide", width: "16", height: "16", view_box: "0 0 24 24",
+            fill: "none", stroke: "currentColor", stroke_width: "1.75",
+            stroke_linecap: "round", "aria-hidden": "true",
+            circle { cx: "10.5", cy: "10.5", r: "7" }
+            path { d: "m16 16 5 5" }
+        }
+    }
+}
+
+#[component]
 pub fn IconBookOpen() -> Element {
     rsx! {
         svg {

@@ -8,8 +8,8 @@ use dioxus::prelude::*;
 use cobblestone_plugin_api::WorkspaceApi;
 
 use crate::backend::SharedBackend;
-use crate::models::SearchHit;
 use crate::models::{NoteContent, NoteGraph};
+use crate::models::{SearchHit, VaultNode};
 use crate::ops::{AppOp, Ops};
 use crate::recent::{self, RecentNotes};
 use crate::state::{
@@ -21,6 +21,7 @@ use crate::util::{
     can_drop_note_or_folder, collect_folder_paths, content_with_title, expand_folder_path,
     find_matching_folders, flatten_tree, remap_path, strip_leading_heading,
 };
+use crate::workspace_tabs::{TabFile, WorkspaceTabs};
 
 pub(crate) async fn load_project(mut ctx: AppCtx, backend: SharedBackend) {
     let path = backend.vault_path().await.ok();
@@ -41,6 +42,14 @@ pub async fn reload_tree(mut ctx: AppCtx, backend: SharedBackend) {
     match backend.list_tree().await {
         Ok(tree) => {
             let notes = flatten_tree(&tree);
+            let open_note = ctx.active_slug.peek().clone();
+            let known: HashSet<_> = notes.iter().map(|note| note.slug.as_str()).collect();
+            ctx.tabs.write().retain_files(|file| match file {
+                TabFile::Note(slug) => {
+                    open_note.as_ref() == Some(slug) || known.contains(slug.as_str())
+                }
+                TabFile::Attachment(path) => contains_attachment(&tree, path),
+            });
             ctx.tree.set(tree);
             ctx.notes.set(notes);
             if ctx.search_query.peek().trim().is_empty() {
@@ -50,6 +59,19 @@ pub async fn reload_tree(mut ctx: AppCtx, backend: SharedBackend) {
         }
         Err(e) => ctx.show_error(e),
     }
+}
+
+fn contains_attachment(nodes: &[VaultNode], target: &str) -> bool {
+    nodes.iter().any(|node| match node {
+        VaultNode::File { path, .. } => path == target,
+        VaultNode::Folder { path, children, .. } => {
+            target
+                .strip_prefix(path)
+                .is_some_and(|rest| rest.starts_with('/'))
+                && contains_attachment(children, target)
+        }
+        VaultNode::Note { .. } => false,
+    })
 }
 
 pub async fn run_search(
@@ -147,6 +169,11 @@ pub fn reveal_folder(mut ctx: AppCtx, path: String) {
     *g += 1;
 }
 
+async fn remap_tabs_and_history(mut ctx: AppCtx, from: &str, to: &str, folder: bool) {
+    ctx.tabs.write().remap(from, to, folder);
+    recent::remap(ctx, from, to, folder).await;
+}
+
 pub async fn flush_save(mut ctx: AppCtx, backend: SharedBackend) -> bool {
     if !*ctx.is_dirty.peek() {
         return true;
@@ -182,7 +209,7 @@ pub async fn flush_save(mut ctx: AppCtx, backend: SharedBackend) -> bool {
                     #[cfg(feature = "desktop")]
                     crate::recovery::persist(ctx);
                 }
-                recent::remap(ctx, &slug_at_start, &new_slug, false).await;
+                remap_tabs_and_history(ctx, &slug_at_start, &new_slug, false).await;
                 slug = new_slug;
                 if !check_saved_content(ctx, backend.clone(), &slug).await {
                     return false;
@@ -253,6 +280,9 @@ fn set_disk_change(mut ctx: AppCtx, change: Option<DiskChange>) {
 pub(crate) fn apply_disk_note(mut ctx: AppCtx, note: NoteContent) {
     *ctx.editor_revision.write() += 1;
     *ctx.dirty_gen.write() += 1;
+    ctx.tabs
+        .write()
+        .open(TabFile::Note(note.slug.clone()), false);
     ctx.active_slug.set(Some(note.slug));
     ctx.active_title.set(note.title.clone());
     ctx.persisted_title.set(note.title);
@@ -432,36 +462,64 @@ pub async fn refresh_graph(mut ctx: AppCtx, backend: SharedBackend, slug: &str) 
     }
 }
 
-pub async fn open_note(mut ctx: AppCtx, backend: SharedBackend, slug: String) {
-    if *ctx.busy.peek() {
+pub async fn open_note(ctx: AppCtx, backend: SharedBackend, slug: String) {
+    navigate_tabs(ctx, backend, |tabs| {
+        tabs.open(TabFile::Note(slug.clone()), true);
+    })
+    .await;
+}
+
+pub(crate) async fn navigate_tabs(
+    mut ctx: AppCtx,
+    backend: SharedBackend,
+    change: impl Fn(&mut WorkspaceTabs),
+) {
+    let plan = || {
+        let mut next = ctx.tabs.peek().clone();
+        change(&mut next);
+        next
+    };
+    let next = plan();
+    if next.active_file() == ctx.tabs.peek().active_file() {
+        ctx.tabs.set(next);
         return;
     }
-    ctx.busy.set(true);
     if !flush_save(ctx, backend.clone()).await {
-        ctx.busy.set(false);
         return;
     }
-    if ctx.active_slug.peek().as_deref() == Some(slug.as_str()) {
-        recent::record(ctx, &slug).await;
-        ctx.busy.set(false);
-        return;
-    }
-    match backend.get_note(&slug).await {
-        Ok(note) => {
-            // The previous editor remains interactive while the request is in flight.
-            if !flush_save(ctx, backend.clone()).await {
-                ctx.busy.set(false);
+    let next = plan();
+    let target = next.active_file().cloned();
+    let note = if let Some(TabFile::Note(slug)) = &target {
+        match backend.get_note(slug).await {
+            Ok(note) => Some(note),
+            Err(error) => {
+                ctx.show_error(error);
+                reload_tree(ctx, backend).await;
                 return;
             }
-            apply_disk_note(ctx, note);
-            ctx.editor_mode
-                .set(ctx.editor_preferences.peek().editing_mode());
-            recent::record(ctx, &slug).await;
-            refresh_graph(ctx, backend, &slug).await;
         }
-        Err(e) => ctx.show_error(e),
+    } else {
+        None
+    };
+    if !flush_save(ctx, backend.clone()).await {
+        return;
     }
-    ctx.busy.set(false);
+    let next = plan();
+    if next.active_file() != target.as_ref() {
+        return;
+    }
+    if let Some(note) = note {
+        let slug = note.slug.clone();
+        ctx.tabs.set(next);
+        apply_disk_note(ctx, note);
+        ctx.editor_mode
+            .set(ctx.editor_preferences.peek().editing_mode());
+        recent::record(ctx, &slug).await;
+        refresh_graph(ctx, backend, &slug).await;
+    } else {
+        clear_editor_fields(ctx);
+        ctx.tabs.set(next);
+    }
 }
 
 pub async fn switch_vault(mut ctx: AppCtx, backend: SharedBackend, path: String) {
@@ -479,6 +537,7 @@ pub async fn switch_vault(mut ctx: AppCtx, backend: SharedBackend, path: String)
             ctx.notes.write().clear();
             ctx.tree.write().clear();
             clear_editor(ctx);
+            ctx.tabs.set(WorkspaceTabs::default());
             ctx.search_query.set(String::new());
             ctx.search_results.set(None);
             *ctx.search_gen.write() += 1;
@@ -680,7 +739,13 @@ pub async fn create_note(
         ctx.busy.set(false);
         return;
     }
-    match backend.create_note(&title, folder.as_deref()).await {
+    let untitled = title.trim().is_empty();
+    let created = if untitled {
+        create_untitled_note(ctx, &backend, folder.as_deref()).await
+    } else {
+        backend.create_note(&title, folder.as_deref()).await
+    };
+    match created {
         Ok(slug) => {
             ctx.search_query.set(String::new());
             ctx.search_results.set(None);
@@ -689,12 +754,66 @@ pub async fn create_note(
             }
             reload_tree(ctx, backend.clone()).await;
             ctx.busy.set(false);
-            open_note(ctx, backend, slug).await;
+            open_note(ctx, backend, slug.clone()).await;
+            if untitled && ctx.active_slug.peek().as_ref() == Some(&slug) {
+                let eval = document::eval(
+                    r#"
+                    const title = await dioxus.recv();
+                    requestAnimationFrame(() => {
+                        const field = document.getElementById('note-title');
+                        if (field?.value === title) { field.focus(); field.select(); }
+                    });
+                "#,
+                );
+                let _ = eval.send(ctx.active_title.peek().as_str());
+            }
             return;
         }
         Err(e) => ctx.show_error(e),
     }
     ctx.busy.set(false);
+}
+
+async fn create_untitled_note(
+    ctx: AppCtx,
+    backend: &SharedBackend,
+    folder: Option<&str>,
+) -> Result<String, String> {
+    let known: HashSet<String> = ctx
+        .notes
+        .peek()
+        .iter()
+        .filter_map(|note| {
+            let (parent, name) = note.slug.rsplit_once('/').unwrap_or(("", &note.slug));
+            (parent == folder.unwrap_or_default() && name.starts_with("Untitled"))
+                .then(|| name.to_owned())
+        })
+        .collect();
+    for number in 0u32.. {
+        let title = if number == 0 {
+            "Untitled".into()
+        } else {
+            format!("Untitled {number}")
+        };
+        if known.contains(&title) {
+            continue;
+        }
+        match backend.create_note(&title, folder).await {
+            Ok(slug) => return Ok(slug),
+            Err(error) => {
+                let slug =
+                    folder.map_or_else(|| title.clone(), |folder| format!("{folder}/{title}"));
+                if !backend
+                    .get_note_if_exists(&slug)
+                    .await
+                    .is_ok_and(|file| file.is_some())
+                {
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Err("Could not allocate an untitled note name".into())
 }
 
 pub async fn create_folder(
@@ -748,7 +867,7 @@ pub async fn confirm_rename(mut ctx: AppCtx, backend: SharedBackend, value: Stri
             let renamed_baseline = renamed_saved_content(&ctx.saved_content.peek(), &name);
             match backend.rename_note(&slug, &name).await {
                 Ok(new_slug) => {
-                    recent::remap(ctx, &slug, &new_slug, false).await;
+                    remap_tabs_and_history(ctx, &slug, &new_slug, false).await;
                     if ctx.active_slug.peek().as_deref() == Some(slug.as_str()) {
                         ctx.active_slug.set(Some(new_slug.clone()));
                         if *ctx.active_title.peek() == draft_title {
@@ -769,7 +888,7 @@ pub async fn confirm_rename(mut ctx: AppCtx, backend: SharedBackend, value: Stri
         }
         RenameKind::Folder { path } => match backend.rename_folder(&path, &name).await {
             Ok(new_path) => {
-                recent::remap(ctx, &path, &new_path, true).await;
+                remap_tabs_and_history(ctx, &path, &new_path, true).await;
                 let expanded: HashSet<_> = ctx
                     .expanded
                     .peek()
@@ -889,7 +1008,7 @@ pub async fn move_note_to_folder(
     let move_slug = note_after_save(ctx, active_before.as_deref(), slug);
     match backend.move_note(&move_slug, folder.as_deref()).await {
         Ok(new_slug) => {
-            recent::remap(ctx, &move_slug, &new_slug, false).await;
+            remap_tabs_and_history(ctx, &move_slug, &new_slug, false).await;
             if let Some(f) = &folder {
                 ctx.expanded.write().insert(f.clone());
             }
@@ -930,7 +1049,7 @@ pub async fn move_folder_to_parent(
     }
     match backend.move_folder(&folder_path, dest.as_deref()).await {
         Ok(new_path) => {
-            recent::remap(ctx, &folder_path, &new_path, true).await;
+            remap_tabs_and_history(ctx, &folder_path, &new_path, true).await;
             if let Some(d) = &dest {
                 ctx.expanded.write().insert(d.clone());
             }
@@ -967,6 +1086,11 @@ pub async fn apply_drop(mut ctx: AppCtx, backend: SharedBackend, dest: Option<St
 }
 
 pub fn clear_editor(mut ctx: AppCtx) {
+    ctx.tabs.write().clear_active();
+    clear_editor_fields(ctx);
+}
+
+fn clear_editor_fields(mut ctx: AppCtx) {
     *ctx.editor_revision.write() += 1;
     ctx.active_slug.set(None);
     ctx.active_title.set(String::new());
@@ -1482,6 +1606,116 @@ mod tests {
                         .content
                         .contains("Unsaved after rename")
                 );
+            });
+        });
+    }
+    #[test]
+    fn tabs_save_and_remap_edited_notes_on_switch_and_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                create_note(ctx, backend.clone(), String::new(), None).await;
+                let first = ctx.tabs.peek().active_id();
+                ctx.active_content.set("First draft".into());
+                ctx.is_dirty.set(true);
+                create_note(ctx, backend.clone(), String::new(), None).await;
+                let second = ctx.tabs.peek().active_id();
+                assert_ne!(first, second);
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("Untitled 1"));
+                assert_eq!(
+                    backend.get_note("Untitled").await.unwrap().content,
+                    "# Untitled\n\nFirst draft"
+                );
+
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.activate(first)).await;
+                ctx.active_title.set("Research".into());
+                ctx.active_content.set("Edited before switching".into());
+                ctx.is_dirty.set(true);
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.activate(second)).await;
+                assert_eq!(ctx.tabs.peek().active_id(), second);
+                assert_eq!(
+                    ctx.tabs.peek().file(first),
+                    Some(&TabFile::Note("Research".into()))
+                );
+                assert_eq!(
+                    backend.get_note("Research").await.unwrap().content,
+                    "# Research\n\nEdited before switching"
+                );
+                assert!(backend.get_note("Untitled").await.is_err());
+
+                ctx.active_title.set("Reviewed".into());
+                ctx.active_content.set("Edited before closing".into());
+                ctx.is_dirty.set(true);
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.close(second)).await;
+                assert_eq!(ctx.tabs.peek().active_id(), first);
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("Research"));
+                assert_eq!(&*ctx.active_content.peek(), "Edited before switching");
+                assert_eq!(
+                    backend.get_note("Reviewed").await.unwrap().content,
+                    "# Reviewed\n\nEdited before closing"
+                );
+                assert!(!ctx.tabs.peek().contains(second));
+            });
+        });
+    }
+
+    #[test]
+    fn tabs_preserve_invalid_drafts_and_allow_closing_a_background_tab_during_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("First", "# First").unwrap();
+        store.write("Second", "# Second").unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                let path = backend
+                    .save_attachment(None, "map.png", b"map")
+                    .await
+                    .unwrap();
+                let file = TabFile::Attachment(path);
+                open_note(ctx, backend.clone(), "First".into()).await;
+                let first = ctx.tabs.peek().active_id();
+                open_note(ctx, backend.clone(), "Second".into()).await;
+                let second = ctx.tabs.peek().active_id();
+                ctx.active_title.set(String::new());
+                ctx.active_content.set("Keep this draft".into());
+                ctx.is_dirty.set(true);
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.open(file.clone(), true)).await;
+                assert_eq!(ctx.tabs.peek().active_id(), second);
+                assert_eq!(ctx.tabs.peek().tabs().len(), 2);
+                assert_eq!(&*ctx.active_content.peek(), "Keep this draft");
+                assert!(*ctx.is_dirty.peek());
+
+                ctx.active_title.set("Second".into());
+                backend
+                    .save_note("Second", "# Second\n\nExternal edit")
+                    .await
+                    .unwrap();
+                check_external_note(ctx, backend.clone()).await;
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.close(first)).await;
+                assert!(!ctx.tabs.peek().contains(first));
+                assert_eq!(ctx.tabs.peek().active_id(), second);
+                assert!(ctx.disk_change.peek().is_some());
+                assert_eq!(&*ctx.active_content.peek(), "Keep this draft");
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.close(second)).await;
+                assert_eq!(ctx.tabs.peek().active_id(), second);
+                resolve_disk_change(ctx, backend.clone(), false).await;
+
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.open(file.clone(), true)).await;
+                let attachment = ctx.tabs.peek().active_id();
+                assert_eq!(ctx.tabs.peek().active_file(), Some(&file));
+                assert!(ctx.active_slug.peek().is_none());
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.close(attachment)).await;
+                assert_eq!(ctx.tabs.peek().active_id(), second);
+                assert_eq!(&*ctx.active_content.peek(), "External edit");
             });
         });
     }

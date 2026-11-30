@@ -5,11 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::{AttachTarget, ImageAttachment};
 use crate::backend::SharedBackend;
+use crate::components::attachment::AttachmentView;
 use crate::components::commands::BuiltinCommand;
+use crate::components::workspace::TabStrip;
 use crate::components::{ContextMenu, DragPreview, EditorArea, Modals, RightPanel, Sidebar};
 use crate::ops::{AppOp, spawn_ops};
 use crate::state::{AppCtx, AppIcon, EditorPreferences};
 use crate::util::decode_base64;
+use crate::workspace_tabs::TabFile;
 
 const CSS: Asset = asset!("/assets/main.css");
 
@@ -49,6 +52,40 @@ pub fn App() -> Element {
     let mut ctx = AppCtx::provide();
     let ops = spawn_ops(ctx, backend.clone());
     use_context_provider(|| ops);
+
+    let shortcut_listener = use_hook(move || {
+        let mut events = document::eval(
+            r#"
+            const controller = new AbortController();
+            const mac = /^(Mac|iP)/.test(navigator.platform);
+            document.addEventListener('keydown', event => {
+                if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+                    || event.altKey || event.shiftKey || event.isComposing
+                    || !['KeyN', 'KeyO'].includes(event.code)) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                if (!event.repeat) dioxus.send(event.code);
+            }, {capture: true, signal: controller.signal});
+            try { await dioxus.recv(); } finally { controller.abort(); }
+        "#,
+        );
+        spawn(async move {
+            while let Ok(code) = events.recv::<String>().await {
+                if *ctx.modal.peek() == crate::state::ModalState::None {
+                    let command = if code == "KeyN" {
+                        BuiltinCommand::NewNote
+                    } else {
+                        BuiltinCommand::OpenFile
+                    };
+                    command.run(ctx, ops);
+                }
+            }
+        });
+        events
+    });
+    use_drop(move || {
+        let _ = shortcut_listener.send(());
+    });
 
     #[cfg(target_arch = "wasm32")]
     use_hook(move || {
@@ -220,9 +257,11 @@ pub fn App() -> Element {
                 if e.is_composing() { return; }
                 if e.data().key() == Key::Escape {
                     ctx.dismiss_overlays();
+                    return;
                 }
+                if *ctx.modal.peek() != crate::state::ModalState::None { return; }
                 let m = e.modifiers();
-                if (m.meta() || m.ctrl()) && !m.alt() {
+                if crate::components::workspace::is_primary_modifier(m) && !m.alt() {
                     if e.code() == Code::KeyP && !m.shift() {
                         e.prevent_default();
                         ctx.modal.set(crate::state::ModalState::CommandPalette);
@@ -234,9 +273,18 @@ pub fn App() -> Element {
             },
             Sidebar {}
             main { class: "content",
-                EditorArea {}
+                TabStrip {}
+                div {
+                    id: "workspace-panel", role: "tabpanel",
+                    aria_labelledby: "workspace-tab-{ctx.tabs.read().active_id()}",
+                    if let Some(TabFile::Attachment(path)) = ctx.tabs.read().active_file() {
+                        AttachmentView { key: "{path}", path: path.clone() }
+                    } else {
+                        EditorArea {}
+                    }
+                }
             }
-            RightPanel {}
+            if ctx.active_slug.read().is_some() { RightPanel {} }
             Modals {}
             ContextMenu {}
             DragPreview {}

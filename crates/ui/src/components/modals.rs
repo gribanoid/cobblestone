@@ -20,6 +20,7 @@ pub fn Modals() -> Element {
         ModalState::Projects => rsx! { ProjectsModal {} },
         ModalState::Trash => rsx! { TrashModal {} },
         ModalState::Settings => rsx! { SettingsModal {} },
+        ModalState::FileSwitcher => rsx! { super::file_switcher::FileSwitcher {} },
         ModalState::CommandPalette => rsx! { CommandPaletteModal {} },
         ModalState::PromptValue {
             title,

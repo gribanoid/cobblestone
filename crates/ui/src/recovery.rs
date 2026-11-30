@@ -272,6 +272,10 @@ async fn restore_session(mut ctx: AppCtx, backend: SharedBackend, session: Sessi
     }
     *ctx.editor_revision.write() += 1;
     *ctx.dirty_gen.write() += 1;
+    ctx.tabs.write().open(
+        crate::workspace_tabs::TabFile::Note(draft.slug.clone()),
+        false,
+    );
     ctx.active_slug.set(Some(draft.slug));
     ctx.active_title.set(draft.title);
     ctx.persisted_title.set(draft.persisted_title);

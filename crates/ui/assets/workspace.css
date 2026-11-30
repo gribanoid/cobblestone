@@ -1,0 +1,138 @@
+#workspace-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.workspace-tab-bar {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 var(--workspace-bar-height);
+  min-width: 0;
+  padding: 4px 6px 0;
+  background: var(--surface);
+  box-shadow: inset 0 -1px var(--border);
+}
+
+.workspace-tab-list {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workspace-tab-list::-webkit-scrollbar { display: none; }
+
+.workspace-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 150px;
+  min-width: 86px;
+  max-width: 180px;
+  padding-right: 5px;
+  border: 1px solid transparent;
+  border-radius: 7px 7px 0 0;
+  color: var(--subtext);
+}
+
+.workspace-tab + .workspace-tab:not([data-active="true"]) {
+  border-left-color: var(--border);
+}
+
+.workspace-tab[data-active="true"] {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+}
+
+.workspace-tab-label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 4px 0 11px;
+  background: transparent;
+  border-radius: 5px;
+  color: inherit;
+  font-size: 12px;
+  text-align: start;
+}
+
+.workspace-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-tab-label svg { flex: 0 0 auto; opacity: .8; }
+.workspace-tab-dirty {
+  flex: 0 0 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.workspace-tab-close,
+.workspace-tab-add {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.workspace-tab-close { opacity: 0; width: 21px; height: 21px; }
+.workspace-tab-close svg { width: 14px; height: 14px; }
+.workspace-tab-add { align-self: center; margin: 0 0 3px 3px; width: 27px; height: 26px; }
+.workspace-tab-add svg { width: 16px; height: 16px; }
+.workspace-tab:is(:hover, :focus-within, [data-active="true"]) .workspace-tab-close { opacity: 1; }
+.workspace-tab-close:hover, .workspace-tab-add:hover { color: var(--text); background: var(--surface2); }
+
+.workspace-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+
+.workspace-empty-actions {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 160px);
+}
+
+.workspace-empty-actions button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 37px;
+  padding: 5px 9px 5px 13px;
+  border: 1px solid var(--border);
+  border-radius: 30px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: start;
+}
+
+.workspace-empty-actions button:is(:hover, :focus-visible) { background: var(--surface2); }
+.workspace-empty-actions svg { width: 16px; height: 16px; flex: none; color: var(--subtext); }
+.workspace-empty-actions kbd {
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--surface2);
+  color: var(--subtext);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+}

@@ -421,6 +421,10 @@ fn mime_from_name(name: &str) -> &'static str {
         "image/svg+xml"
     } else if lower.ends_with(".avif") {
         "image/avif"
+    } else if lower.ends_with(".bmp") {
+        "image/bmp"
+    } else if lower.ends_with(".pdf") {
+        "application/pdf"
     } else {
         "application/octet-stream"
     }

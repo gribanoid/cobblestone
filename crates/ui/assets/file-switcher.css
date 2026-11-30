@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: MIT */
+
+.modal-backdrop.file-switcher-backdrop {
+  align-items: flex-start;
+  padding-top: clamp(18px, 9vh, 86px);
+}
+
+.file-switcher {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(520px, 100%);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--overlay);
+  border-radius: 12px;
+  box-shadow: 0 14px 50px var(--shadow);
+}
+
+.file-switcher-input-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+#file-query {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+#file-query::placeholder { color: var(--muted); }
+.file-switcher-input-row:focus-within { border-color: var(--accent); }
+
+#file-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 50%;
+  font-size: 23px;
+  line-height: 1;
+}
+#file-close:hover { background: var(--surface2); color: var(--text); }
+#file-close:focus-visible { outline: 2px solid var(--accent); }
+
+.file-switcher-results {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+.file-switcher-results:empty { padding: 0; }
+
+.file-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.file-option[aria-selected="true"] { background: var(--surface2); }
+
+.file-option-title, .file-option-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-option-title { flex: 0 1 auto; }
+.file-option-path {
+  flex: 0 2 auto;
+  max-width: 48%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.file-switcher-empty { padding: 18px; color: var(--subtext); }
+.file-switcher-footer {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.file-switcher-footer span { white-space: nowrap; }
+.file-switcher-footer kbd { color: var(--subtext); font: inherit; font-weight: 600; }

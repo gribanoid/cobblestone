@@ -9,6 +9,7 @@ use crate::state::{AppCtx, ModalState};
 pub(crate) enum BuiltinCommand {
     NewNote,
     FindNote,
+    OpenFile,
     Projects,
     Trash,
     Settings,
@@ -17,9 +18,10 @@ pub(crate) enum BuiltinCommand {
 }
 
 impl BuiltinCommand {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::NewNote,
         Self::FindNote,
+        Self::OpenFile,
         Self::Projects,
         Self::Trash,
         Self::Settings,
@@ -30,7 +32,8 @@ impl BuiltinCommand {
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::NewNote => "New note",
-            Self::FindNote => "Find a note",
+            Self::FindNote => "Search vault",
+            Self::OpenFile => "Go to file",
             Self::Projects => "Switch project",
             Self::Trash => "Open trash",
             Self::Settings => "Open settings",
@@ -42,6 +45,7 @@ impl BuiltinCommand {
     pub(crate) fn description(self) -> &'static str {
         match self {
             Self::NewNote => "Create a Markdown note in the current project.",
+            Self::OpenFile => "Open a file by name or path.",
             Self::FindNote => "Search notes and folders in the sidebar.",
             Self::Projects => "Open a different vault or add a project folder.",
             Self::Trash => "Restore recently deleted notes and files.",
@@ -53,6 +57,7 @@ impl BuiltinCommand {
 
     pub(crate) fn shortcut(self) -> Option<&'static str> {
         match self {
+            Self::OpenFile => Some("Cmd/Ctrl + O"),
             Self::NewNote => Some("Cmd/Ctrl + N"),
             Self::FindNote => Some("Cmd/Ctrl + Shift + F"),
             Self::Projects | Self::Trash => None,
@@ -64,6 +69,7 @@ impl BuiltinCommand {
 
     pub(crate) fn from_shortcut(code: Code, shift: bool) -> Option<Self> {
         match (code, shift) {
+            (Code::KeyO, false) => Some(Self::OpenFile),
             (Code::KeyN, false) => Some(Self::NewNote),
             (Code::KeyF, true) => Some(Self::FindNote),
             (Code::Comma, false) => Some(Self::Settings),
@@ -85,9 +91,10 @@ impl BuiltinCommand {
             ctx.modal.set(ModalState::None);
         }
         match self {
-            Self::NewNote => ctx.modal.set(ModalState::NewNote {
+            Self::OpenFile => ctx.modal.set(ModalState::FileSwitcher),
+            Self::NewNote => ops.send(AppOp::CreateNote {
                 folder: None,
-                title: ctx.search_query.peek().trim().to_string(),
+                title: String::new(),
             }),
             Self::FindNote => {
                 ctx.modal.set(ModalState::None);

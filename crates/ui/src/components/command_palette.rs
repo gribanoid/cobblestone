@@ -62,7 +62,7 @@ impl Command {
     }
 }
 
-fn move_selection(current: usize, count: usize, backwards: bool) -> usize {
+pub(super) fn move_selection(current: usize, count: usize, backwards: bool) -> usize {
     if count == 0 {
         return 0;
     }
@@ -74,16 +74,7 @@ fn move_selection(current: usize, count: usize, backwards: bool) -> usize {
     }
 }
 
-#[component]
-pub(super) fn CommandPaletteModal() -> Element {
-    let mut ctx = use_context::<AppCtx>();
-    let ops = use_context::<Ops>();
-    let mut filter = use_signal(String::new);
-    let mut selected = use_signal(|| 0usize);
-    let plugins = use_signal(Vec::<Command>::new);
-
-    // Keep keyboard shortcuts working after the focused input is unmounted.
-    // Another command may focus a new dialog or search; do not steal that focus.
+pub(super) fn use_return_focus() {
     let return_focus = use_hook(|| {
         document::eval(
             r#"
@@ -100,6 +91,17 @@ pub(super) fn CommandPaletteModal() -> Element {
     use_drop(move || {
         let _ = return_focus.send(true);
     });
+}
+
+#[component]
+pub(super) fn CommandPaletteModal() -> Element {
+    let mut ctx = use_context::<AppCtx>();
+    let ops = use_context::<Ops>();
+    let mut filter = use_signal(String::new);
+    let mut selected = use_signal(|| 0usize);
+    let plugins = use_signal(Vec::<Command>::new);
+
+    use_return_focus();
 
     #[cfg(feature = "desktop")]
     {

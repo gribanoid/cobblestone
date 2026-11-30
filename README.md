@@ -103,6 +103,7 @@ Desktop and browser share the same **Dioxus** UI (`cobblestone-ui`). Desktop cal
 
 **Features:**
 
+- Open files in tabs. The **+** button opens a blank tab with **New note** and **Go to file**.
 - Nested file tree with expand/collapse
 - Folders — create, rename, move, delete (with confirmation)
 - Notes — create, rename, move, delete; drag-and-drop in the tree
@@ -138,7 +139,11 @@ Wikilinks (`[[Note Title]]`) appear in the info panel and open matching notes fr
 |----------|--------|
 | `Ctrl+S` / `⌘S` | Save current note |
 | `Ctrl+P` / `⌘P` | Open the command palette. Use arrows and Enter to run a command. |
-| `Ctrl+N` / `⌘N` | Create a note |
+| `Ctrl+N` / `⌘N` | Create an untitled note and select its title for renaming |
+| `Ctrl+O` / `⌘O` | Find a file by title, filename, or folder path |
+| `Enter` in file search | Open the selected result in the current tab |
+| `Ctrl+Enter` / `⌘Enter` in file search | Open the result in a new tab |
+| `Shift+Enter` in file search | Create a note from the entered name or path |
 | `Ctrl+Shift+F` / `⌘⇧F` | Focus sidebar search |
 | `Tab` (in CodeMirror) | Indent using the configured width |
 
