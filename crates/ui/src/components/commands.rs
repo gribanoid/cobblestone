@@ -5,8 +5,31 @@ use dioxus::prelude::*;
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, ModalState};
 
+pub(crate) fn apple_shortcuts() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    let apple = web_sys::window()
+        .and_then(|window| window.navigator().platform().ok())
+        .is_some_and(|platform| platform.starts_with("Mac") || platform.starts_with("iP"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let apple = cfg!(target_vendor = "apple");
+    apple
+}
+
+pub(crate) fn primary_modifier() -> &'static str {
+    if apple_shortcuts() { "⌘" } else { "Ctrl" }
+}
+
+pub(crate) fn is_primary_modifier(m: Modifiers) -> bool {
+    if apple_shortcuts() {
+        m.meta() && !m.ctrl()
+    } else {
+        m.ctrl() && !m.meta()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BuiltinCommand {
+    CommandPalette,
     NewNote,
     FindNote,
     OpenFile,
@@ -18,7 +41,8 @@ pub(crate) enum BuiltinCommand {
 }
 
 impl BuiltinCommand {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
+        Self::CommandPalette,
         Self::NewNote,
         Self::FindNote,
         Self::OpenFile,
@@ -31,6 +55,7 @@ impl BuiltinCommand {
 
     pub(crate) fn title(self) -> &'static str {
         match self {
+            Self::CommandPalette => "Command palette",
             Self::NewNote => "New note",
             Self::FindNote => "Search vault",
             Self::OpenFile => "Go to file",
@@ -44,6 +69,7 @@ impl BuiltinCommand {
 
     pub(crate) fn description(self) -> &'static str {
         match self {
+            Self::CommandPalette => "Search application actions and available plugin commands.",
             Self::NewNote => "Create a Markdown note in the current project.",
             Self::OpenFile => "Open a file by name or path.",
             Self::FindNote => "Search notes and folders in the sidebar.",
@@ -55,28 +81,40 @@ impl BuiltinCommand {
         }
     }
 
-    pub(crate) fn shortcut(self) -> Option<&'static str> {
-        match self {
-            Self::OpenFile => Some("Cmd/Ctrl + O"),
-            Self::NewNote => Some("Cmd/Ctrl + N"),
-            Self::FindNote => Some("Cmd/Ctrl + Shift + F"),
-            Self::Projects | Self::Trash => None,
-            Self::Settings => Some("Cmd/Ctrl + ,"),
-            Self::Save => Some("Cmd/Ctrl + S"),
-            Self::ToggleReading => Some("Cmd/Ctrl + E"),
-        }
+    pub(crate) const CAPTURED_KEYS: [(Code, bool, Self); 3] = [
+        (Code::KeyN, false, Self::NewNote),
+        (Code::KeyO, false, Self::OpenFile),
+        (Code::KeyF, true, Self::FindNote),
+    ];
+
+    const BUBBLING_KEYS: [(Code, bool, Self); 4] = [
+        (Code::KeyP, false, Self::CommandPalette),
+        (Code::Comma, false, Self::Settings),
+        (Code::KeyS, false, Self::Save),
+        (Code::KeyE, false, Self::ToggleReading),
+    ];
+
+    pub(crate) fn shortcut(self) -> Option<String> {
+        let &(code, shift, _) = Self::CAPTURED_KEYS
+            .iter()
+            .chain(&Self::BUBBLING_KEYS)
+            .find(|(_, _, command)| *command == self)?;
+        let name = code.to_string();
+        let key = if code == Code::Comma {
+            ","
+        } else {
+            name.strip_prefix("Key").unwrap_or(&name)
+        };
+        let shift = if shift { "Shift " } else { "" };
+        Some(format!("{} {shift}{key}", primary_modifier()))
     }
 
-    pub(crate) fn from_shortcut(code: Code, shift: bool) -> Option<Self> {
-        match (code, shift) {
-            (Code::KeyO, false) => Some(Self::OpenFile),
-            (Code::KeyN, false) => Some(Self::NewNote),
-            (Code::KeyF, true) => Some(Self::FindNote),
-            (Code::Comma, false) => Some(Self::Settings),
-            (Code::KeyS, false) => Some(Self::Save),
-            (Code::KeyE, false) => Some(Self::ToggleReading),
-            _ => None,
-        }
+    pub(crate) fn bubbling_shortcut(code: Code, shift: bool) -> Option<Self> {
+        Self::BUBBLING_KEYS
+            .iter()
+            .find_map(|&(key, shifted, command)| {
+                (code == key && shift == shifted).then_some(command)
+            })
     }
 
     pub(crate) fn available(self, has_note: bool) -> bool {
@@ -91,6 +129,7 @@ impl BuiltinCommand {
             ctx.modal.set(ModalState::None);
         }
         match self {
+            Self::CommandPalette => ctx.modal.set(ModalState::CommandPalette),
             Self::OpenFile => ctx.modal.set(ModalState::FileSwitcher),
             Self::NewNote => ops.send(AppOp::CreateNote {
                 folder: None,
@@ -114,12 +153,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sidebar_search_does_not_capture_editor_find_or_shifted_shortcuts() {
-        assert_eq!(BuiltinCommand::from_shortcut(Code::KeyF, false), None);
-        assert_eq!(
-            BuiltinCommand::from_shortcut(Code::KeyF, true),
-            Some(BuiltinCommand::FindNote)
-        );
-        assert_eq!(BuiltinCommand::from_shortcut(Code::KeyN, true), None);
+    fn captured_and_bubbling_keys_are_disjoint_and_all_labels_match_the_platform() {
+        let mut keys = std::collections::HashSet::new();
+        for (code, shift, command) in BuiltinCommand::CAPTURED_KEYS {
+            assert!(keys.insert((code, shift)));
+            assert_eq!(BuiltinCommand::bubbling_shortcut(code, shift), None);
+            assert!(command.shortcut().unwrap().starts_with(primary_modifier()));
+        }
+        for (code, shift, command) in BuiltinCommand::BUBBLING_KEYS {
+            assert!(keys.insert((code, shift)));
+            assert_eq!(
+                BuiltinCommand::bubbling_shortcut(code, shift),
+                Some(command)
+            );
+            assert!(command.shortcut().unwrap().starts_with(primary_modifier()));
+        }
+        assert!(!keys.contains(&(Code::KeyF, false)));
+        assert!(!keys.contains(&(Code::KeyN, true)));
+        assert!(keys.contains(&(Code::KeyF, true)));
     }
 }

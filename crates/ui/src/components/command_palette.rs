@@ -29,7 +29,7 @@ impl Command {
         }
     }
 
-    fn shortcut(&self) -> Option<&'static str> {
+    fn shortcut(&self) -> Option<String> {
         match self {
             Self::Builtin(command) => command.shortcut(),
             #[cfg(feature = "desktop")]
@@ -128,7 +128,7 @@ pub(super) fn CommandPaletteModal() -> Element {
     let has_note = ctx.active_slug.read().is_some();
     let shown: Vec<_> = BuiltinCommand::ALL
         .into_iter()
-        .filter(|command| command.available(has_note))
+        .filter(|command| *command != BuiltinCommand::CommandPalette && command.available(has_note))
         .map(Command::Builtin)
         .chain(plugins.read().iter().cloned())
         .filter(|command| command.matches(&query))

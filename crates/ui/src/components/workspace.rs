@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 
+use super::commands::BuiltinCommand;
 use crate::icons::{IconFile, IconImage, IconSearch, IconSquarePen};
 use crate::models::NoteInfo;
 use crate::ops::{AppOp, Ops};
@@ -9,28 +10,6 @@ use crate::state::AppCtx;
 use crate::workspace_tabs::{TabFile, WorkspaceTab};
 
 const CSS: Asset = asset!("/assets/workspace.css");
-
-fn apple_shortcuts() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    let apple = web_sys::window()
-        .and_then(|window| window.navigator().platform().ok())
-        .is_some_and(|platform| platform.starts_with("Mac") || platform.starts_with("iP"));
-    #[cfg(not(target_arch = "wasm32"))]
-    let apple = cfg!(target_vendor = "apple");
-    apple
-}
-
-pub(crate) fn primary_modifier() -> &'static str {
-    if apple_shortcuts() { "⌘" } else { "Ctrl" }
-}
-
-pub(crate) fn is_primary_modifier(m: Modifiers) -> bool {
-    if apple_shortcuts() {
-        m.meta() && !m.ctrl()
-    } else {
-        m.ctrl() && !m.meta()
-    }
-}
 
 #[component]
 pub(crate) fn TabStrip() -> Element {
@@ -138,7 +117,6 @@ fn FileTab(tab: WorkspaceTab, title: String, selected: bool) -> Element {
 
 #[component]
 pub(crate) fn NewTab(on_new_note: EventHandler<()>, on_open_file: EventHandler<()>) -> Element {
-    let modifier = primary_modifier();
     rsx! {
         section { class: "workspace-empty", aria_label: "New tab",
             div { class: "workspace-empty-actions",
@@ -146,13 +124,13 @@ pub(crate) fn NewTab(on_new_note: EventHandler<()>, on_open_file: EventHandler<(
                     r#type: "button", onclick: move |_| on_new_note.call(()),
                     IconSquarePen {}
                     span { "New note" }
-                    kbd { "{modifier} N" }
+                    if let Some(keys) = BuiltinCommand::NewNote.shortcut() { kbd { "{keys}" } }
                 }
                 button {
                     r#type: "button", onclick: move |_| on_open_file.call(()),
                     IconSearch {}
                     span { "Go to file" }
-                    kbd { "{modifier} O" }
+                    if let Some(keys) = BuiltinCommand::OpenFile.shortcut() { kbd { "{keys}" } }
                 }
             }
         }
