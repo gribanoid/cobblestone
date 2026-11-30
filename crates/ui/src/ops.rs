@@ -6,15 +6,14 @@
 use dioxus::prelude::*;
 use futures::StreamExt;
 
-use crate::actions::navigate_tabs;
 use crate::actions::{
     ImageAttachment, apply_drop, attach_image, confirm_delete, confirm_rename, create_folder,
-    create_note, flush_save, load_project, move_note_to_folder, open_note, run_search,
-    switch_vault, toggle_reading,
+    create_note, flush_save, load_project, move_note_to_folder, navigate_tabs, open_note,
+    run_search, switch_vault, toggle_reading,
 };
 use crate::backend::SharedBackend;
 use crate::state::AppCtx;
-use crate::workspace_tabs::TabFile;
+use crate::workspace_tabs::{TabFile, WorkspaceTabs};
 
 #[cfg(feature = "desktop")]
 use cobblestone_plugin_host::SharedPluginHost;
@@ -135,29 +134,11 @@ async fn dispatch(
             .await
         }
         AppOp::OpenFile { file, new_tab } => {
-            navigate_tabs(ctx, backend, |tabs| {
-                tabs.open(file.clone(), new_tab);
-            })
-            .await
+            navigate_tabs(ctx, backend, |tabs| tabs.open(file.clone(), new_tab)).await
         }
-        AppOp::NewTab => {
-            navigate_tabs(ctx, backend, |tabs| {
-                tabs.new_tab();
-            })
-            .await
-        }
-        AppOp::ActivateTab(id) => {
-            navigate_tabs(ctx, backend, |tabs| {
-                tabs.activate(id);
-            })
-            .await
-        }
-        AppOp::CloseTab(id) => {
-            navigate_tabs(ctx, backend, |tabs| {
-                tabs.close(id);
-            })
-            .await
-        }
+        AppOp::NewTab => navigate_tabs(ctx, backend, WorkspaceTabs::new_tab).await,
+        AppOp::ActivateTab(id) => navigate_tabs(ctx, backend, |tabs| tabs.activate(id)).await,
+        AppOp::CloseTab(id) => navigate_tabs(ctx, backend, |tabs| tabs.close(id)).await,
         AppOp::OpenNote(slug) => open_note(ctx, backend, slug).await,
         AppOp::CreateNote { title, folder } => create_note(ctx, backend, title, folder).await,
         AppOp::CreateFolder { name, parent } => create_folder(ctx, backend, name, parent).await,

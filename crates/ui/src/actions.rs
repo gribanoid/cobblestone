@@ -276,11 +276,13 @@ fn set_disk_change(mut ctx: AppCtx, change: Option<DiskChange>) {
 }
 
 pub(crate) fn apply_disk_note(mut ctx: AppCtx, note: NoteContent) {
+    if !matches!(ctx.tabs.peek().active_file(), Some(TabFile::Note(slug)) if *slug == note.slug) {
+        ctx.tabs
+            .write()
+            .open(TabFile::Note(note.slug.clone()), false);
+    }
     *ctx.editor_revision.write() += 1;
     *ctx.dirty_gen.write() += 1;
-    ctx.tabs
-        .write()
-        .open(TabFile::Note(note.slug.clone()), false);
     ctx.active_slug.set(Some(note.slug));
     ctx.active_title.set(note.title.clone());
     ctx.persisted_title.set(note.title);
@@ -472,20 +474,26 @@ pub(crate) async fn navigate_tabs(
     backend: SharedBackend,
     change: impl Fn(&mut WorkspaceTabs),
 ) {
-    let plan = || {
-        let mut next = ctx.tabs.peek().clone();
-        change(&mut next);
-        next
-    };
-    let next = plan();
+    let mut next = ctx.tabs.peek().clone();
+    change(&mut next);
     if next.active_file() == ctx.tabs.peek().active_file() {
         ctx.tabs.set(next);
         return;
     }
-    if !flush_save(ctx, backend.clone()).await {
+    let save_and_refresh_tabs = async |next: &mut WorkspaceTabs| {
+        if !*ctx.is_dirty.peek() {
+            return true;
+        }
+        if !flush_save(ctx, backend.clone()).await {
+            return false;
+        }
+        next.clone_from(&ctx.tabs.peek());
+        change(next);
+        true
+    };
+    if !save_and_refresh_tabs(&mut next).await {
         return;
     }
-    let next = plan();
     let target = next.active_file().cloned();
     let note = if let Some(TabFile::Note(slug)) = &target {
         match backend.get_note(slug).await {
@@ -499,16 +507,12 @@ pub(crate) async fn navigate_tabs(
     } else {
         None
     };
-    if !flush_save(ctx, backend.clone()).await {
+    if !save_and_refresh_tabs(&mut next).await || next.active_file() != target.as_ref() {
         return;
     }
-    let next = plan();
-    if next.active_file() != target.as_ref() {
-        return;
-    }
+    ctx.tabs.set(next);
     if let Some(note) = note {
         let slug = note.slug.clone();
-        ctx.tabs.set(next);
         apply_disk_note(ctx, note);
         ctx.editor_mode
             .set(ctx.editor_preferences.peek().editing_mode());
@@ -516,7 +520,6 @@ pub(crate) async fn navigate_tabs(
         refresh_graph(ctx, backend, &slug).await;
     } else {
         clear_editor_fields(ctx);
-        ctx.tabs.set(next);
     }
 }
 
@@ -1687,6 +1690,10 @@ mod tests {
                 ctx.active_title.set(String::new());
                 ctx.active_content.set("Keep this draft".into());
                 ctx.is_dirty.set(true);
+                let revision = *ctx.editor_revision.peek();
+                open_note(ctx, backend.clone(), "Second".into()).await;
+                assert_eq!(*ctx.editor_revision.peek(), revision);
+                assert!(ctx.error.peek().is_none());
                 navigate_tabs(ctx, backend.clone(), |tabs| tabs.open(file.clone(), true)).await;
                 assert_eq!(ctx.tabs.peek().active_id(), second);
                 assert_eq!(ctx.tabs.peek().tabs().len(), 2);
