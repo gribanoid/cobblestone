@@ -60,23 +60,21 @@ pub fn App() -> Element {
             const mac = /^(Mac|iP)/.test(navigator.platform);
             document.addEventListener('keydown', event => {
                 if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
-                    || event.altKey || event.shiftKey || event.isComposing
-                    || !['KeyN', 'KeyO'].includes(event.code)) return;
+                    || event.altKey || event.isComposing) return;
+                if (event.shiftKey ? event.code !== 'KeyF' : !['KeyN', 'KeyO'].includes(event.code)) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                if (!event.repeat) dioxus.send(event.code);
+                if (!event.repeat) dioxus.send([event.code, event.shiftKey]);
             }, {capture: true, signal: controller.signal});
             try { await dioxus.recv(); } finally { controller.abort(); }
         "#,
         );
         spawn(async move {
-            while let Ok(code) = events.recv::<String>().await {
-                if *ctx.modal.peek() == crate::state::ModalState::None {
-                    let command = if code == "KeyN" {
-                        BuiltinCommand::NewNote
-                    } else {
-                        BuiltinCommand::OpenFile
-                    };
+            while let Ok((code, shift)) = events.recv::<(String, bool)>().await {
+                if *ctx.modal.peek() == crate::state::ModalState::None
+                    && let Ok(code) = code.parse()
+                    && let Some(command) = BuiltinCommand::from_shortcut(code, shift)
+                {
                     command.run(ctx, ops);
                 }
             }

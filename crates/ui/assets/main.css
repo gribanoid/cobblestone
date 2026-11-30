@@ -85,14 +85,13 @@ input, textarea { font: inherit; outline: none; color: inherit }
   user-select: none;
 }
 .sidebar-header {
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center; gap: 3px;
   flex: 0 0 var(--workspace-bar-height);
-  padding: 0 12px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--border);
 }
-.logo {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-weight: 600; font-size: 13px; color: var(--subtext); letter-spacing: .02em;
+.sidebar-header .icon-tool-btn[aria-pressed="true"] {
+  background: var(--surface2); color: var(--text);
 }
 .app-icon {
   flex: 0 0 auto;
@@ -110,7 +109,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .search-input::placeholder { color: var(--muted) }
 .sidebar-actions {
   display: flex; flex-direction: column; gap: 6px;
-  padding: 0 8px 6px;
+  padding: 5px 8px;
 }
 .sidebar-toolbar {
   display: flex;
@@ -371,6 +370,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .tree-note-title { color: var(--text); font-weight: 500 }
 .tree-folder-name { color: var(--subtext); font-weight: 500 }
 .note-item {
+  display: grid; width: 100%; text-align: start; background: transparent;
   padding: 6px 10px; cursor: pointer;
   border-left: 2px solid transparent; transition: background .08s;
 }
@@ -380,7 +380,11 @@ input, textarea { font: inherit; outline: none; color: inherit }
   border-left-color: var(--accent);
 }
 .note-item-title {
+  display: flex; align-items: center; gap: 6px;
   font-size: 13px; font-weight: 500; color: var(--text);
+}
+.note-item-title svg { flex-shrink: 0; color: var(--subtext); }
+.note-item-title > span, .note-item-meta {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .note-item.active .note-item-title { color: var(--text) }
