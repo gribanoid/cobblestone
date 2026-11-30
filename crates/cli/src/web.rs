@@ -11,7 +11,7 @@ use axum::{
     response::IntoResponse,
     routing::{delete, get, post, put},
 };
-use cobblestone_core::{Note, Store};
+use cobblestone_core::{Note, Store, attachment_mime_type};
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -395,7 +395,7 @@ async fn api_get_attachment(
 ) -> impl IntoResponse {
     match store.read_attachment(&name) {
         Ok(bytes) => {
-            let mime = mime_from_name(&name);
+            let mime = attachment_mime_type(&name);
             (
                 StatusCode::OK,
                 [(axum::http::header::CONTENT_TYPE, mime)],
@@ -404,29 +404,6 @@ async fn api_get_attachment(
                 .into_response()
         }
         Err(_) => (StatusCode::NOT_FOUND, "Attachment not found").into_response(),
-    }
-}
-
-fn mime_from_name(name: &str) -> &'static str {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".webp") {
-        "image/webp"
-    } else if lower.ends_with(".svg") {
-        "image/svg+xml"
-    } else if lower.ends_with(".avif") {
-        "image/avif"
-    } else if lower.ends_with(".bmp") {
-        "image/bmp"
-    } else if lower.ends_with(".pdf") {
-        "application/pdf"
-    } else {
-        "application/octet-stream"
     }
 }
 

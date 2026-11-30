@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use cobblestone_core::{ProjectsConfig, Store};
+use cobblestone_core::{ProjectsConfig, Store, attachment_mime_type};
 use cobblestone_plugin_host::{SharedPluginHost, bootstrap_builtins_shared};
 
 use super::VaultBackend;
@@ -162,7 +162,7 @@ impl VaultBackend for DirectStore {
 
     async fn attachment_src(&self, name: &str) -> Result<String, String> {
         let bytes = self.with_store(|s| s.read_attachment(name).map_err(|e| e.to_string()))?;
-        let mime = mime_from_name(name);
+        let mime = attachment_mime_type(name);
         Ok(format!("data:{mime};base64,{}", base64_encode(&bytes)))
     }
 
@@ -263,29 +263,6 @@ fn existing_project_folder(path: &str) -> Result<std::path::PathBuf, String> {
     std::fs::read_dir(&folder)
         .map_err(|e| format!("Cannot read project folder: {} ({e})", path.display()))?;
     Ok(folder)
-}
-
-fn mime_from_name(name: &str) -> &'static str {
-    let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".webp") {
-        "image/webp"
-    } else if lower.ends_with(".svg") {
-        "image/svg+xml"
-    } else if lower.ends_with(".avif") {
-        "image/avif"
-    } else if lower.ends_with(".bmp") {
-        "image/bmp"
-    } else if lower.ends_with(".pdf") {
-        "application/pdf"
-    } else {
-        "application/octet-stream"
-    }
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
