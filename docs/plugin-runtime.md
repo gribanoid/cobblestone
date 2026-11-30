@@ -1,8 +1,7 @@
 # Plugin runtime (Rust-only)
 
-Cobblestone runs **first-party Rust plugins** only. Upstream community
-JavaScript trees in `../cobblestone-plugin-forks/` are **behavior references**,
-not a loadable plugin format.
+The desktop app and CLI run the [built-in Rust plugins](../crates/plugins)
+through the [plugin host](../crates/plugin-host).
 
 ```
 ┌─────────────┐     ┌──────────────────┐     ┌─────────────────────┐
@@ -10,12 +9,6 @@ not a loadable plugin format.
 │ ui / cli    │     │ StoreVault       │     │ tasks, quick-capture│
 └─────────────┘     │ SimpleEditor     │     │ periodic-notes, …   │
                     │ PromptBridge     │     └─────────────────────┘
-                    └──────────────────┘
-                              ▲
-                              │ study only (no JS load)
-                    ┌──────────────────┐
-                    │ plugin-forks/    │
-                    │ mit + copyleft   │
                     └──────────────────┘
 ```
 

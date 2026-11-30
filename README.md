@@ -54,9 +54,11 @@ MACOS_SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)' \
 MACOS_NOTARY_PROFILE='cobblestone-notary' make macos-dmg
 ```
 
-Run `make help` for all build and dev commands.
+Contributors can run the same [Makefile](Makefile) targets from any editor or terminal. Run `make help` to list the targets.
 
-**CI checks** (also via `make ci` / `make lint`):
+**CI checks**
+
+Run `make ci` locally for formatting, Clippy, tests and Rust documentation. GitHub Actions also builds the web bundle, checks dependencies and runs AddressSanitizer.
 
 | Check | Tool |
 |-------|------|
@@ -167,7 +169,7 @@ Notes are plain UTF-8 Markdown — readable and editable with any tool:
 
 ```
 ~/Documents/CobblestoneVault/
-  shopping-list.md
+  Shopping List.md
   ideas/
     project-alpha.md
   journal/
@@ -175,7 +177,7 @@ Notes are plain UTF-8 Markdown — readable and editable with any tool:
 ```
 
 - **Title** — first `# Heading` in the file
-- **Slug** — derived from the title: `"My Note"` → `my-note`; nested notes use paths like `ideas/my-note`
+- **Note ID** — the path relative to the vault, without `.md`. New notes keep the title’s case and spaces, so `ideas/My Note.md` has the ID `ideas/My Note`.
 - **Tags** — `#hashtag` in body text (not in headings)
 - **Wikilinks** — `[[Other Note]]` for cross-references (resolved in the info panel)
 - **Sync** — works with Git, Syncthing, rsync, or any file sync tool
@@ -224,10 +226,10 @@ cargo install --path crates/cli
 # Basic usage
 cb                        # list all notes (recursive, flat)
 cb new "Shopping List"    # create a note (opens $EDITOR)
-cb show shopping-list     # pretty-print a note to stdout
+cb show "Shopping List"   # pretty-print the note to stdout
 cb show ideas/project     # nested notes use path-style slugs
-cb edit shopping-list     # open a note in $EDITOR
-cb rm  shopping-list      # delete a note (asks for confirmation)
+cb edit "Shopping List"   # open the note in $EDITOR
+cb rm "Shopping List"     # delete the note (asks for confirmation)
 cb search "rust async"    # full-text search across all notes
 cb backup                 # zip vault → ~/Documents/CobblestoneVault-backups/
 cb backup -o ./vault.zip  # custom output path (or a directory)
@@ -280,7 +282,7 @@ Flat list of all notes (newest first) with live preview. Folder tree navigation 
 
 Cobblestone ships a **first-party Rust** plugin API (`cobblestone-plugin-api`). It does **not** load foreign JavaScript community plugins. Built-ins include Tasks, Quick Capture, Periodic Notes, Dynamic Templates, and Omni search.
 
-Third-party names appear in [NOTICE](NOTICE) only for attribution and trademark disclaimer. See also [docs/plugin-targets.md](docs/plugin-targets.md) and [ROADMAP v0.8](ROADMAP.md).
+See [NOTICE](NOTICE) for upstream references and their licenses, [plugin targets](docs/plugin-targets.md) for supported behavior, and the [roadmap](ROADMAP.md) for planned work.
 
 ---
 

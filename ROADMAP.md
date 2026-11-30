@@ -81,7 +81,7 @@ Shipped:
 
 ### `cobblestone-core`
 
-**Shipped:** nested Store, attachments, tags/wikilinks/`note_graph`, `ProjectsConfig` + `CB_DIR` / `projects.toml`.
+The store supports nested folders, attachments, tags, wikilinks and `note_graph`. It can move notes, folders and attachments to the vault’s Trash and restore them to their original paths. Project selection uses `ProjectsConfig`, `CB_DIR` and `projects.toml`.
 
 **Next:**
 
@@ -89,8 +89,7 @@ Shipped:
 2. Incremental search index hooks (invalidate via watcher)
 3. Wikilink harden: `[[Note\|alias]]`, `#heading`, resolve by title
 4. Rewrite inbound links on rename/move
-5. Soft-delete / trash
-6. Shared backup/restore API (lift from CLI)
+5. Shared backup/restore API (lift from CLI)
 
 ### `cb` (CLI)
 
@@ -119,7 +118,7 @@ Shipped:
 
 ### `cobblestone-ui`
 
-**Shipped:** tree/CRUD/DnD, modes, ⌘P, projects, attachments, desktop host.
+The shared UI includes the file tree, drag and drop, editor modes, command palette, projects and attachments. Open files appear in tabs. The magnifier opens vault search, and `⌘O` (macOS) or `Ctrl+O` (Windows and Linux) finds a file by name or path.
 
 **Next:**
 
@@ -129,7 +128,7 @@ Shipped:
 
 ### `cobblestone-desktop`
 
-**Shipped:** thin launcher → `launch_desktop` + in-process host.
+`launch_desktop` starts the UI and in-process plugin host. At startup, users can select a saved vault, open a folder or create the default vault.
 
 **Next:** watcher shell, menu/tray, window state, deep links to running app — keep UI in `cobblestone-ui`.
 
@@ -153,7 +152,7 @@ Shipped:
 | `quick-capture` | `{{VALUE}}` prompt; SELECTION/CLIPBOARD; Multi menu; settings UI |
 | `periodic-notes` | settings tab; weekly/monthly next/prev |
 | `dynamic-templates` | picker; insert at caret + cursor marker in editor |
-| `omni-search` | [x] desktop sidebar; persistent/incremental index; ⌘O |
+| `omni-search` | [x] desktop sidebar; persistent and incremental indexing |
 
 ---
 

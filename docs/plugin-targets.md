@@ -6,9 +6,6 @@ Cobblestone does **not** execute foreign community `main.js` bundles.
 Versions, source links, and licenses for all upstream references are in
 [`NOTICE`](../NOTICE). Runtime details are in [`plugin-runtime.md`](plugin-runtime.md).
 
-Local reference checkouts live in `../cobblestone-plugin-forks/`. The optional
-`scripts/refresh-pins.sh` in that directory refreshes them.
-
 ## Periodic Notes — `periodic-notes`
 
 | Feature | v0 scope |
