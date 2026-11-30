@@ -78,6 +78,8 @@ In a local exercise, extend that test to create two notes and check that creatin
 
 Next, follow `cb ls` from the `Command` enum and its `match` in [`crates/cli/src/main.rs`](crates/cli/src/main.rs) into the store. Compare the same storage call from the browser API in [`crates/cli/src/web.rs`](crates/cli/src/web.rs) and the desktop backend in [`crates/ui/src/backend/direct.rs`](crates/ui/src/backend/direct.rs).
 
+To see how Cargo features combine across dependencies, run `cargo tree -p cb --locked -e features -i tokio`. The CLI requests `macros`, `net`, and `rt-multi-thread`. The feature tree also shows what Axum and the static file server enable.
+
 ---
 
 ## Why Cobblestone?
