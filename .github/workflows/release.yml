@@ -2,116 +2,186 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
+  checks:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify tag matches the workspace version
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked | jq -er '.packages[] | select(.name == "cobblestone-desktop") | .version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected tag v$version, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+
   build:
+    name: Build ${{ matrix.artifact }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15
             target: aarch64-apple-darwin
             artifact: cobblestone-macos-aarch64
-          - os: ubuntu-22.04
+            extension: dmg
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             artifact: cobblestone-linux-x86_64
-          - os: windows-latest
+            extension: tar.gz
+          - os: windows-2025
             target: x86_64-pc-windows-msvc
             artifact: cobblestone-windows-x86_64
+            extension: zip
 
     runs-on: ${{ matrix.os }}
+    env:
+      ARTIFACT: ${{ matrix.artifact }}
+      TARGET: ${{ matrix.target }}
 
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
-
-      - name: Install Linux system deps
+          key: release-${{ matrix.target }}
+      - uses: ./.github/actions/linux-desktop
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libgtk-3-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf
-
-      - name: Build desktop release
-        if: runner.os != 'macOS'
-        run: cargo build -p cobblestone-desktop --release --target ${{ matrix.target }}
-
-      - name: Build macOS disk image
+      - name: Install OpenSSL for Dioxus CLI
         if: runner.os == 'macOS'
         run: |
-          cargo install dioxus-cli --version 0.7.10 --locked
-          make macos-dmg
-          cp "target/macos/${{ matrix.artifact }}.dmg" .
+          if [[ ! -f "$(brew --prefix)/opt/openssl@3/lib/libssl.3.dylib" ]]; then
+            brew install openssl@3
+          fi
+      - uses: ./.github/actions/install-dx
+        with:
+          target: ${{ matrix.target }}
 
-      - name: Package binary (Linux)
-        if: runner.os == 'Linux'
+      - name: Build desktop and bundle its assets
+        if: runner.os != 'macOS'
+        shell: bash
+        run: dx build -p cobblestone-desktop --desktop --release --locked --target "$TARGET"
+
+      - name: Package macOS
+        if: runner.os == 'macOS'
         run: |
-          bin="target/${{ matrix.target }}/release/cobblestone"
-          chmod +x "$bin"
-          cp "$bin" "${{ matrix.artifact }}"
-          tar -czf "${{ matrix.artifact }}.tar.gz" "${{ matrix.artifact }}" LICENSE NOTICE
+          make macos-dmg
+          cp "target/macos/$ARTIFACT.dmg" .
+          hdiutil verify "$ARTIFACT.dmg"
 
-      - name: Package binary (Windows)
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bundle=target/dx/cobblestone/release/linux/app
+          test -x "$bundle/cobblestone"
+          test -n "$(find "$bundle/assets" -name '*.css' -type f -print -quit)"
+          mkdir "$ARTIFACT"
+          cp -R "$bundle/cobblestone" "$bundle/assets" LICENSE NOTICE "$ARTIFACT/"
+          tar -czf "$ARTIFACT.tar.gz" "$ARTIFACT"
+
+      - name: Package Windows
         if: runner.os == 'Windows'
         run: |
-          Copy-Item "target/${{ matrix.target }}/release/cobblestone.exe" "${{ matrix.artifact }}.exe"
-          Compress-Archive -Path "${{ matrix.artifact }}.exe", LICENSE, NOTICE -DestinationPath "${{ matrix.artifact }}.zip"
+          $bundle = 'target/dx/cobblestone/release/windows/app'
+          if (!(Test-Path "$bundle/cobblestone.exe" -PathType Leaf) -or
+              !(Get-ChildItem "$bundle/assets" -Recurse -Filter '*.css' -File)) {
+            throw 'The Dioxus bundle is missing the executable or its stylesheets.'
+          }
+          New-Item -ItemType Directory $env:ARTIFACT | Out-Null
+          Copy-Item -Recurse "$bundle/cobblestone.exe", "$bundle/assets", LICENSE, NOTICE -Destination $env:ARTIFACT
+          Compress-Archive -Path $env:ARTIFACT -DestinationPath "$env:ARTIFACT.zip"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           if-no-files-found: error
-          path: ${{ matrix.artifact }}.*
+          path: ${{ matrix.artifact }}.${{ matrix.extension }}
 
-  release:
-    needs: build
-    runs-on: ubuntu-latest
+  publish:
+    needs: [checks, version, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: Cobblestone ${{ github.ref_name }}
-          draft: true
-          files: dist/*
-          body: |
-            ## Downloads
+      - name: Verify release files and tag
+        shell: bash
+        run: |
+          commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq '.sha')
+          test "$commit" = "$GITHUB_SHA"
+          cd dist
+          sha256sum cobblestone-macos-aarch64.dmg cobblestone-linux-x86_64.tar.gz \
+            cobblestone-windows-x86_64.zip > SHA256SUMS
 
-            | Platform | File |
-            |----------|------|
-            | macOS (Apple Silicon) | `cobblestone-macos-aarch64.dmg` |
-            | Linux (x86_64) | `cobblestone-linux-x86_64.tar.gz` |
-            | Windows (x86_64) | `cobblestone-windows-x86_64.zip` |
+      # Replace the old Tauri release only when the new Dioxus packages are ready.
+      - name: Remove the legacy v0.1.0 release
+        if: github.repository == 'gribanoid/cobblestone' && github.ref_name == 'v0.1.0'
+        shell: bash
+        run: |
+          legacy=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.id == 351804335 and .tag_name == "v0.1.0") | .id')
+          if [[ "$legacy" == 351804335 ]]; then
+            gh api --method DELETE "repos/$GH_REPO/releases/$legacy"
+          fi
 
-            **macOS:** Open the disk image and drag Cobblestone to Applications.
-            This build is not notarized. If macOS blocks the first launch, see
-            [Apple's instructions for opening a trusted app](https://support.apple.com/en-us/102445).
+      - name: Publish Cobblestone
+        shell: bash
+        run: |
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .draft')
+          case "$existing" in
+            false) exit 0 ;;
+            true) gh release upload "$GITHUB_REF_NAME" dist/* --clobber ;;
+            '')
+              cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          Cobblestone stores notes and attachments in a local Markdown vault. This release includes the Dioxus desktop app with Live Preview, projects, draft recovery, Trash, and a command palette.
 
-            **Linux:** ensure WebKitGTK is installed (`libwebkit2gtk-4.1-0` on Debian/Ubuntu).
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          | Platform | Download |
+          |----------|----------|
+          | macOS (Apple Silicon) | `cobblestone-macos-aarch64.dmg` |
+          | Linux (x86_64, built on Ubuntu 24.04) | `cobblestone-linux-x86_64.tar.gz` |
+          | Windows (x86_64) | `cobblestone-windows-x86_64.zip` |
+
+          On macOS, drag Cobblestone to Applications. The DMG is ad-hoc signed. If Gatekeeper blocks it, follow [Apple’s instructions for opening a trusted app](https://support.apple.com/en-us/102445).
+
+          On Linux and Windows, extract the whole archive and run the executable from the extracted directory. Linux requires WebKitGTK 4.1 and `libxdo3`. Windows uses the Microsoft Edge WebView2 Runtime.
+
+          Verify downloads against `SHA256SUMS`.
+          NOTES
+              gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft \
+                --title "Cobblestone $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+              ;;
+            *) echo 'Found multiple releases for this tag' >&2; exit 1 ;;
+          esac
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

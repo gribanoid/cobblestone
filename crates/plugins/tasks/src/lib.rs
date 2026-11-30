@@ -43,10 +43,8 @@ pub fn parse_task_line(path: &str, line_no: usize, line: &str) -> Option<TaskIte
         .or_else(|| trimmed.strip_prefix("- [X] "))
     {
         (true, r)
-    } else if let Some(r) = trimmed.strip_prefix("- [ ] ") {
-        (false, r)
     } else {
-        return None;
+        (false, trimmed.strip_prefix("- [ ] ")?)
     };
 
     let due_re = Regex::new(r"📅\s*(\d{4}-\d{2}-\d{2})").ok()?;

@@ -1,13 +1,12 @@
-.PHONY: help deps desktop desktop-build macos-bundle macos-dmg web web-build tui cli test fmt lint clippy deny doc ci dx-install
+.PHONY: help deps desktop desktop-build macos-bundle macos-dmg web web-build tui cli test fmt lint clippy clippy-native clippy-web deny doc ci dx-install
 
-# Copy the release build, even when an older debug bundle is also present.
-DX_WEB_PUBLIC = $(shell find "$(or $(CARGO_TARGET_DIR),target)" -path '*/cobblestone-web/release/web/public' -type d 2>/dev/null | head -1)
+DX_VERSION := 0.7.10
 
 help:
 	@echo "Cobblestone commands:"
 	@echo "  make deps           Install Rust deps + dioxus CLI"
 	@echo "  make desktop        Run the native Dioxus desktop app"
-	@echo "  make desktop-build  Build the desktop release binary"
+	@echo "  make desktop-build  Build the desktop release with its assets"
 	@echo "  make macos-bundle   Build the macOS app with its Dock icon"
 	@echo "  make macos-dmg      Build a drag-to-Applications disk image"
 	@echo "  make web-build      Build the WASM web UI (required before cb web)"
@@ -23,19 +22,20 @@ help:
 	@echo "  make ci             Local approximation of GitHub CI"
 
 deps: dx-install
-	cargo fetch
+	cargo fetch --locked
 
 dx-install:
-	@command -v dx >/dev/null 2>&1 || cargo install dioxus-cli --locked
+	@test "$$(dx --version 2>/dev/null | awk '{print $$2}')" = "$(DX_VERSION)" || \
+		cargo install dioxus-cli --version '=$(DX_VERSION)' --locked
 
-desktop: deps
-	cargo run -p cobblestone-desktop
+desktop: dx-install
+	dx serve -p cobblestone-desktop --desktop --locked
 
-desktop-build: deps
-	cargo build -p cobblestone-desktop --release
+desktop-build: dx-install
+	dx build -p cobblestone-desktop --desktop --release --locked
 
 macos-bundle: dx-install
-	cd crates/desktop-app && dx bundle --macos --package-types macos --release --locked --out-dir ../../target/macos
+	dx bundle -p cobblestone-desktop --macos --package-types macos --release --locked --out-dir target/macos
 
 # Seal the complete app bundle, including its resources, before packaging.
 macos-dmg: macos-bundle
@@ -70,37 +70,39 @@ macos-dmg: macos-bundle
 	fi; \
 	mv "$$dmg" "target/macos/cobblestone-macos-$$(uname -m | sed 's/^arm64$$/aarch64/').dmg"
 
-web-build: deps
-	cd crates/ui && dx build --web --release --locked
-	@out="$(DX_WEB_PUBLIC)"; \
-	if [ -z "$$out" ]; then \
-	  out=$$(find "$(or $(CARGO_TARGET_DIR),target)" -path '*/cobblestone-web/release/web/public' -type d 2>/dev/null | head -1); \
-	fi; \
-	if [ -z "$$out" ]; then echo "ERROR: dx web public dir not found"; exit 1; fi; \
-	rm -rf crates/ui/dist-web && mkdir -p crates/ui/dist-web && cp -R "$$out"/. crates/ui/dist-web/; \
+web-build: dx-install
+	@set -eu; \
+	staging=$$(mktemp -d); \
+	trap 'rm -rf "$$staging"' EXIT; \
+	dx bundle -p cobblestone-ui --bin cobblestone-web --web --release --locked --debug-symbols=false --out-dir "$$staging"; \
+	test -s "$$staging/public/index.html"; \
+	rm -rf crates/ui/dist-web; \
+	mv "$$staging/public" crates/ui/dist-web; \
 	echo "Web UI → crates/ui/dist-web"
 
 web: web-build
-	cargo run -p cb -- web
+	cargo run -p cb --locked -- web
 
 tui:
-	cargo run -p cb -- -i
+	cargo run -p cb --locked -- -i
 
 cli:
-	cargo run -p cb -- $(ARGS)
+	cargo run -p cb --locked -- $(ARGS)
 
 test:
-	cargo test --workspace --features cobblestone-ui/desktop --locked
+	cargo test --workspace --locked
 	node --test crates/editor/tests/bridge.test.cjs
 
 fmt:
 	cargo fmt --all
 
-clippy:
-	cargo clippy -p cobblestone-core -p cb --all-targets -- -D warnings
-	cargo clippy -p cobblestone-ui -p cobblestone-desktop --features desktop --all-targets -- -D warnings
-	rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
-	cargo clippy -p cobblestone-ui --features web --target wasm32-unknown-unknown --all-targets -- -D warnings
+clippy: clippy-native clippy-web
+
+clippy-native:
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+
+clippy-web:
+	cargo clippy -p cobblestone-ui --features web --target wasm32-unknown-unknown --all-targets --locked -- -D warnings
 
 lint:
 	cargo fmt --all -- --check
@@ -108,10 +110,10 @@ lint:
 
 deny:
 	@command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --locked
-	cargo deny check advisories bans sources licenses
+	cargo deny --all-features --locked check
 
 doc:
-	RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items
+	RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --document-private-items --locked
 
 ci: lint test doc
 	@echo "CI checks passed (run 'make deny' separately if cargo-deny is installed)"
