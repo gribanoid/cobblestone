@@ -67,7 +67,7 @@ pub trait VaultBackend: Send + Sync {
 
     /// Display name of the current vault / project.
     async fn vault_label(&self) -> Result<String, String> {
-        Ok("Cobblestone".into())
+        Ok("Vault".into())
     }
 
     /// Absolute path of the current vault (desktop).
