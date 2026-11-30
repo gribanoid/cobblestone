@@ -16,7 +16,7 @@ Use it as a **personal knowledge base**, a **todo list**, a **daily journal**, o
 
 **Install on Apple Silicon:** download `cobblestone-macos-aarch64.dmg` from [GitHub Releases](https://github.com/gribanoid/cobblestone/releases) when available, open it, and drag Cobblestone to Applications. No Apple Account or Terminal commands are needed. The build is not notarized. If macOS blocks the first launch, follow [Apple's instructions for opening a trusted app](https://support.apple.com/en-us/102445).
 
-Native window via **Dioxus** on top of `cobblestone-core` — full Rust stack, no Node/Electron.
+The desktop app uses Rust and **Dioxus** to display the interface in the system webview. The webview runs the bundled CodeMirror editor and JavaScript that handles browser events.
 
 On launch, choose a saved vault, create the default vault in `~/Documents/CobblestoneVault`, or open a folder of Markdown files using the system folder picker or its absolute path. The last opened vault appears first. Set `CB_DIR` to open a specific vault directly.
 
@@ -115,6 +115,8 @@ Desktop and browser share the same **Dioxus** UI (`cobblestone-ui`). Desktop cal
 CodeMirror is the default Markdown editor on desktop and web. Settings let you
 choose line numbers, line wrapping, tab width, or the Rust Live Preview beta.
 Use `Ctrl+E` / `⌘E` to switch between editing and reading.
+
+To follow an Enter keypress in Live Preview, start with [bridge.js](crates/editor/src/bridge.js). It reads the selection from the text field and sends the cursor positions to [component.rs](crates/editor/src/component.rs). The [Rust editing code](crates/editor/src/edit.rs) uses those positions to split the Markdown line.
 
 The desktop app journals unsaved edits in `.cobblestone/recovery` inside the
 project and reloads clean, open notes when they change on disk. After an
