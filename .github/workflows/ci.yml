@@ -16,6 +16,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   fmt:
@@ -29,7 +31,7 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
-    name: Clippy (native)
+    name: Clippy and docs (native)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +40,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/linux-desktop
+        id: linux-deps
       - run: make clippy-native
+      - run: make doc
+        if: ${{ !cancelled() && steps.linux-deps.outcome == 'success' }}
 
   web:
     name: Web (WASM)
@@ -91,16 +96,6 @@ jobs:
         with:
           node-version: '22'
       - run: node --test crates/editor/tests/bridge.test.cjs
-
-  doc:
-    name: Docs
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: ./.github/actions/linux-desktop
-      - run: make doc
 
   audit:
     name: Advisories (cargo-deny)

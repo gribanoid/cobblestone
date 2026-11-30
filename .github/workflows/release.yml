@@ -118,6 +118,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           if-no-files-found: error
+          compression-level: 0
           path: ${{ matrix.artifact }}.${{ matrix.extension }}
 
   publish:
