@@ -8,7 +8,7 @@
 
 Use it as a **personal knowledge base**, a **todo list**, a **daily journal**, or a fast place to capture thoughts.
 
-**Status:** v0.8 plugin platform + editor modes + projects in progress — see [ROADMAP.md](ROADMAP.md).
+**Release:** Cobblestone 0.1.0. See [ROADMAP.md](ROADMAP.md) for ongoing work.
 
 ---
 
@@ -28,7 +28,9 @@ cd cobblestone
 ```bash
 rustc --version      # current stable Rust
 xcode-select --install   # macOS only, if needed
-# Linux: WebKitGTK 4.1 + GTK 3 (see dioxus desktop docs)
+# Ubuntu desktop build dependencies
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+  librsvg2-dev libssl-dev libxdo-dev patchelf
 make deps            # cargo fetch + dioxus-cli
 ```
 
@@ -36,12 +38,12 @@ make deps            # cargo fetch + dioxus-cli
 
 ```bash
 make desktop         # run the native Dioxus desktop app
-make desktop-build   # release binary: target/release/cobblestone
+make desktop-build   # release app and assets: target/dx/cobblestone/release/
 make macos-bundle    # macOS application: target/macos/Cobblestone.app
 make macos-dmg       # macOS disk image: target/macos/cobblestone-macos-<arch>.dmg
 ```
 
-**GitHub release:** push a tag `v*` (e.g. `v0.1.0`) to build platform packages and attach them to a draft [GitHub Release](https://github.com/gribanoid/cobblestone/releases).
+**GitHub release:** push a `vMAJOR.MINOR.PATCH` tag that matches the Cargo workspace version. GitHub Actions runs CI on the tagged commit and publishes the macOS, Linux, and Windows packages with `SHA256SUMS` after all jobs pass. Extract the complete Linux or Windows archive before running Cobblestone so the executable can find its assets. The Linux package is built on Ubuntu 24.04. See [GitHub Releases](https://github.com/gribanoid/cobblestone/releases).
 
 **Notarized macOS build:** the publisher can provide a Developer ID Application signing identity and a [notarytool keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) to produce a DMG that Gatekeeper can verify.
 
@@ -58,10 +60,23 @@ Run `make help` for all build and dev commands.
 |-------|------|
 | Format | `cargo fmt --check` |
 | Lints | `cargo clippy -D warnings` (desktop + wasm) |
+| Web bundle | `make web-build` (HTML, WASM and stylesheets) |
 | Tests | `make test` (workspace + editor bridge; requires Node.js 22+) |
-| Docs | `cargo doc -D warnings` |
+| Docs | `make doc` (rustdoc with `-D warnings`) |
 | Advisories | `cargo deny` |
 | Memory bugs (core) | AddressSanitizer on nightly |
+
+### Learn Rust with Cobblestone
+
+Start in [`cobblestone-core`](crates/core/src/lib.rs). Read `Store::with_root`, `Store::create` and `Store::read` alongside the tests in the same file. `PathBuf` owns the vault path, `&str` borrows a note's name or contents, and `Result` lets the caller handle I/O errors.
+
+```bash
+cargo test -p cobblestone-core --locked nested_note_roundtrip
+```
+
+In a local exercise, extend that test to create two notes and check that creating the same name again returns an error. Use the existing temporary vault so you can run it against an empty directory each time.
+
+Next, follow `cb ls` from the `Command` enum and its `match` in [`crates/cli/src/main.rs`](crates/cli/src/main.rs) into the store. Compare the same storage call from the browser API in [`crates/cli/src/web.rs`](crates/cli/src/web.rs) and the desktop backend in [`crates/ui/src/backend/direct.rs`](crates/ui/src/backend/direct.rs).
 
 ---
 

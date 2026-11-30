@@ -1,0 +1,43 @@
+name: Install Dioxus CLI
+description: Install the Dioxus CLI version used by the Makefile
+inputs:
+  target:
+    description: Rust target triple of the runner
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        version=$(sed -n 's/^DX_VERSION := //p' Makefile)
+        install_dir="$RUNNER_TEMP/cobblestone-dx"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          install_dir=$(cygpath -u "$install_dir")
+          archive="dx-$TARGET.zip"
+        else
+          archive="dx-$TARGET.tar.gz"
+        fi
+
+        url="https://github.com/DioxusLabs/dioxus/releases/download/v$version"
+        mkdir -p "$install_dir"
+        cd "$install_dir"
+        curl --fail --silent --show-error --location --retry 3 --output "$archive" "$url/$archive"
+        curl --fail --silent --show-error --location --retry 3 --output checksums "$url/dx-$TARGET.sha256"
+        awk -v archive="$archive" '$2 == archive' checksums > "$archive.sha256"
+        if command -v sha256sum >/dev/null; then
+          sha256sum -c "$archive.sha256"
+        else
+          shasum -a 256 -c "$archive.sha256"
+        fi
+
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          unzip -oq "$archive"
+          ./dx.exe --version
+          cygpath -w "$install_dir" >> "$GITHUB_PATH"
+        else
+          tar -xzf "$archive"
+          ./dx --version
+          echo "$install_dir" >> "$GITHUB_PATH"
+        fi

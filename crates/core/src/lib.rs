@@ -48,7 +48,7 @@ impl Store {
     pub fn list_notes(&self) -> Result<Vec<Note>> {
         let mut notes = Vec::new();
         collect_notes_recursive(&self.root, &self.root, &mut notes)?;
-        notes.sort_by(|a, b| b.modified_raw.cmp(&a.modified_raw));
+        notes.sort_by_key(|note| std::cmp::Reverse(note.modified_raw));
         Ok(notes)
     }
 
@@ -503,7 +503,7 @@ impl Store {
                 results.push((note, matches));
             }
         }
-        results.sort_by(|a, b| b.0.modified_raw.cmp(&a.0.modified_raw));
+        results.sort_by_key(|(note, _)| std::cmp::Reverse(note.modified_raw));
         Ok(results)
     }
 

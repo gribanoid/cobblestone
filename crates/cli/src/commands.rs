@@ -214,10 +214,10 @@ pub fn cmd_restore(store: &Store, archive: &Path, force: bool) -> Result<()> {
         let mut entry = zip
             .by_index(i)
             .with_context(|| format!("Cannot read entry {i} from '{}'", archive.display()))?;
-        let name = entry
-            .enclosed_name()
-            .map(|p| p.to_path_buf())
-            .with_context(|| format!("Refusing unsafe path in backup: '{}'", entry.name()))?;
+        let name = entry.enclosed_name().with_context(|| {
+            let name = String::from_utf8_lossy(entry.name_raw());
+            format!("Refusing unsafe path in backup: '{name}'")
+        })?;
         validate_restore_relpath(&name)?;
         if !paths.insert(name.clone()) {
             bail!("Duplicate path in backup: '{}'", name.display());
