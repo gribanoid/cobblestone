@@ -608,6 +608,21 @@ pub const ATTACHMENT_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "pdf",
 ];
 
+pub fn attachment_mime_type(name: &str) -> &'static str {
+    let extension = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    match extension.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
 fn is_attachment_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -1590,6 +1605,22 @@ mod tests {
         });
         assert!(folder.is_some());
         assert_eq!(folder.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn vault_attachments_have_a_media_type() {
+        for ext in ATTACHMENT_EXTS {
+            assert_ne!(
+                attachment_mime_type(&format!("file.{ext}")),
+                "application/octet-stream"
+            );
+        }
+        assert_eq!(attachment_mime_type("projects/Plan.PDF"), "application/pdf");
+        assert_eq!(attachment_mime_type("photo.JpG"), "image/jpeg");
+        assert_eq!(
+            attachment_mime_type("archive.pdf/README"),
+            "application/octet-stream"
+        );
     }
 
     #[test]
