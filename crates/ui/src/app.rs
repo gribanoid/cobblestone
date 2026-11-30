@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::{AttachTarget, ImageAttachment};
 use crate::backend::SharedBackend;
 use crate::components::attachment::AttachmentView;
-use crate::components::commands::BuiltinCommand;
+use crate::components::commands::{BuiltinCommand, apple_shortcuts, is_primary_modifier};
 use crate::components::workspace::TabStrip;
 use crate::components::{ContextMenu, DragPreview, EditorArea, Modals, RightPanel, Sidebar};
 use crate::ops::{AppOp, spawn_ops};
@@ -57,23 +57,25 @@ pub fn App() -> Element {
         let mut events = document::eval(
             r#"
             const controller = new AbortController();
-            const mac = /^(Mac|iP)/.test(navigator.platform);
+            const [mac, keys] = await dioxus.recv();
             document.addEventListener('keydown', event => {
                 if (!(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
                     || event.altKey || event.isComposing) return;
-                if (event.shiftKey ? event.code !== 'KeyF' : !['KeyN', 'KeyO'].includes(event.code)) return;
+                const index = keys.findIndex(([code, shift]) => event.code === code && event.shiftKey === shift);
+                if (index < 0) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                if (!event.repeat) dioxus.send([event.code, event.shiftKey]);
+                if (!event.repeat) dioxus.send(index);
             }, {capture: true, signal: controller.signal});
             try { await dioxus.recv(); } finally { controller.abort(); }
         "#,
         );
+        let keys = BuiltinCommand::CAPTURED_KEYS.map(|(code, shift, _)| (code.to_string(), shift));
+        let _ = events.send((apple_shortcuts(), keys));
         spawn(async move {
-            while let Ok((code, shift)) = events.recv::<(String, bool)>().await {
+            while let Ok(index) = events.recv::<usize>().await {
                 if *ctx.modal.peek() == crate::state::ModalState::None
-                    && let Ok(code) = code.parse()
-                    && let Some(command) = BuiltinCommand::from_shortcut(code, shift)
+                    && let Some((_, _, command)) = BuiltinCommand::CAPTURED_KEYS.get(index)
                 {
                     command.run(ctx, ops);
                 }
@@ -244,14 +246,11 @@ pub fn App() -> Element {
                 }
                 if *ctx.modal.peek() != crate::state::ModalState::None { return; }
                 let m = e.modifiers();
-                if crate::components::workspace::is_primary_modifier(m) && !m.alt() {
-                    if e.code() == Code::KeyP && !m.shift() {
-                        e.prevent_default();
-                        ctx.modal.set(crate::state::ModalState::CommandPalette);
-                    } else if let Some(command) = BuiltinCommand::from_shortcut(e.code(), m.shift()) {
-                        e.prevent_default();
-                        command.run(ctx, ops);
-                    }
+                if is_primary_modifier(m) && !m.alt()
+                    && let Some(command) = BuiltinCommand::bubbling_shortcut(e.code(), m.shift())
+                {
+                    e.prevent_default();
+                    command.run(ctx, ops);
                 }
             },
             Sidebar {}

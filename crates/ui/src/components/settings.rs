@@ -130,11 +130,6 @@ pub(super) fn SettingsModal() -> Element {
                                     }
                                 },
                                 Section::Shortcuts => rsx! {
-                                    SettingRow {
-                                        title: "Command palette",
-                                        description: "Search application actions and available plugin commands.",
-                                        kbd { "Cmd/Ctrl + P" }
-                                    }
                                     for command in BuiltinCommand::ALL {
                                         SettingRow {
                                             title: command.title(),

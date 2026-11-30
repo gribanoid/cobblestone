@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 
 use super::command_palette::{move_selection, use_return_focus};
-use super::workspace::{is_primary_modifier, primary_modifier};
+use super::commands::{is_primary_modifier, primary_modifier};
 use crate::models::VaultNode;
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, ModalState};
