@@ -244,19 +244,12 @@ fn ProjectFolderPicker(
                     let initial = if new_path.peek().trim().is_empty() {
                         current_path.peek().clone()
                     } else { new_path.peek().clone() };
-                    let window = dioxus::desktop::window();
-                    let mut dialog = rfd::AsyncFileDialog::new()
-                        .set_title("Choose a project folder")
-                        .set_parent(&*window.window);
-                    if std::path::Path::new(&initial).is_dir() {
-                        dialog = dialog.set_directory(initial);
-                    }
                     spawn(async move {
-                        if let Some(folder) = dialog.pick_folder().await {
-                            if let Some(path) = folder.path().to_str() {
+                        if let Some(folder) = crate::desktop::pick_folder(Some(std::path::Path::new(&initial))).await {
+                            if let Some(path) = folder.to_str() {
                                 new_path.set(path.to_owned());
                                 if new_name.peek().trim().is_empty() {
-                                    let name = folder.path().file_name().and_then(|s| s.to_str()).unwrap_or("Project");
+                                    let name = folder.file_name().and_then(|s| s.to_str()).unwrap_or("Project");
                                     new_name.set(name.to_owned());
                                 }
                             } else {

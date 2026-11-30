@@ -62,25 +62,50 @@ impl ProjectsConfig {
         if self.projects.iter().any(|p| p.name == name) {
             bail!("Project name is already registered: {name}");
         }
-        let path = path.as_ref().canonicalize().with_context(|| {
-            format!("Project folder is unavailable: {}", path.as_ref().display())
-        })?;
-        if !path.is_dir() {
-            bail!("Project path is not a directory: {}", path.display());
-        }
-        fs::read_dir(&path)
-            .with_context(|| format!("Cannot read project folder: {}", path.display()))?;
+        let path = existing_folder(path.as_ref())?;
         let path_s = path
             .to_str()
             .context("Project path is not valid UTF-8")?
             .to_owned();
-        if self.projects.iter().any(|p| {
-            p.path == path_s || Path::new(&p.path).canonicalize().ok().as_ref() == Some(&path)
-        }) {
+        if self.project_at(&path).is_some() {
             bail!("Project folder is already registered: {}", path.display());
         }
         self.projects.push(ProjectEntry { name, path: path_s });
         Ok(())
+    }
+
+    fn project_at(&self, canonical: &Path) -> Option<&ProjectEntry> {
+        self.projects.iter().find(|entry| {
+            let registered = Path::new(&entry.path);
+            registered == canonical || registered.canonicalize().ok().as_deref() == Some(canonical)
+        })
+    }
+
+    pub fn select_folder(&mut self, path: &Path) -> Result<PathBuf> {
+        if !path.is_absolute() {
+            bail!("Enter an absolute folder path");
+        }
+        let folder = existing_folder(path)?;
+        let name = if let Some(registered) = self.project_at(&folder) {
+            registered.name.clone()
+        } else {
+            let base = folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Vault")
+                .trim();
+            let base = if base.is_empty() { "Vault" } else { base };
+            let mut name = base.to_owned();
+            let mut suffix = 2;
+            while self.get(&name).is_some() {
+                name = format!("{base} ({suffix})");
+                suffix += 1;
+            }
+            self.add(&name, &folder)?;
+            name
+        };
+        self.set_last_opened(&name);
+        Ok(folder)
     }
 
     pub fn remove(&mut self, name: &str) -> bool {
@@ -116,6 +141,18 @@ impl ProjectsConfig {
     }
 }
 
+fn existing_folder(path: &Path) -> Result<PathBuf> {
+    let path = path
+        .canonicalize()
+        .with_context(|| format!("Project folder is unavailable: {}", path.display()))?;
+    if !path.is_dir() {
+        bail!("Project path is not a directory: {}", path.display());
+    }
+    fs::read_dir(&path)
+        .with_context(|| format!("Cannot read project folder: {}", path.display()))?;
+    Ok(path)
+}
+
 /// Resolve vault root: `CB_DIR` > last_opened project > Store::default_vault_root.
 pub fn resolve_vault_root() -> Result<PathBuf> {
     if let Ok(dir) = std::env::var("CB_DIR") {
@@ -142,6 +179,33 @@ pub fn resolve_vault_root() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selecting_folders_reuses_registered_names_and_handles_matching_basenames() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("work").join("Notes");
+        let second = root.path().join("personal").join("Notes");
+        let third = root.path().join("shared").join("Notes");
+        for folder in [&first, &second, &third] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let mut registry = ProjectsConfig::default();
+        registry.add("Work", &first).unwrap();
+        assert_eq!(
+            registry.select_folder(&first.join(".")).unwrap(),
+            first.canonicalize().unwrap()
+        );
+        assert_eq!(registry.last_opened.as_deref(), Some("Work"));
+        registry.select_folder(&second).unwrap();
+        registry.select_folder(&third).unwrap();
+        assert_eq!(registry.last_opened.as_deref(), Some("Notes (2)"));
+        assert_eq!(registry.projects.len(), 3);
+        fs::remove_dir(&third).unwrap();
+        assert!(registry.select_folder(&third).is_err());
+        assert!(!third.exists());
+        assert!(registry.select_folder(Path::new(".")).is_err());
+        assert_eq!(registry.projects.len(), 3);
+    }
 
     #[test]
     fn add_rejects_missing_directories_and_regular_files_without_mutating_config() {

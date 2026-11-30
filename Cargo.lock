@@ -697,7 +697,6 @@ dependencies = [
 name = "cobblestone-desktop"
 version = "0.1.0"
 dependencies = [
- "cobblestone-core",
  "cobblestone-ui",
  "dioxus",
 ]

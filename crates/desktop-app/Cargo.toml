@@ -12,6 +12,5 @@ name = "cobblestone"
 path = "src/main.rs"
 
 [dependencies]
-cobblestone-core = { path = "../core" }
 cobblestone-ui   = { path = "../ui", features = ["desktop"] }
 dioxus = { version = "0.7.10", features = ["desktop"] }
