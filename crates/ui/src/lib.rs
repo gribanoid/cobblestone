@@ -25,6 +25,7 @@ pub mod state;
 pub mod theme;
 pub mod timeutil;
 pub mod util;
+pub mod workspace_tabs;
 
 pub use app::App;
 pub use backend::{SharedBackend, VaultBackend};

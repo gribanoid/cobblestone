@@ -23,6 +23,7 @@ pub struct AppCtx {
     /// Bumps on every search input; async workers check before applying results.
     pub search_gen: Signal<u64>,
     pub expanded: Signal<HashSet<String>>,
+    pub(crate) tabs: Signal<crate::workspace_tabs::WorkspaceTabs>,
     pub active_slug: Signal<Option<String>>,
     pub active_title: Signal<String>,
     pub active_content: Signal<String>,
@@ -78,6 +79,7 @@ impl AppCtx {
             search_query: use_signal(String::new),
             search_gen: use_signal(|| 0u64),
             expanded: use_signal(HashSet::new),
+            tabs: use_signal(crate::workspace_tabs::WorkspaceTabs::default),
             active_slug: use_signal(|| None),
             active_title: use_signal(String::new),
             active_content: use_signal(String::new),
@@ -293,6 +295,7 @@ pub enum ModalState {
     Settings,
     /// First-party plugin command palette.
     CommandPalette,
+    FileSwitcher,
     /// Ask for a string before running a plugin command (Quick Capture / titles).
     PromptValue {
         title: String,

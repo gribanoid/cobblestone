@@ -113,6 +113,7 @@ fn TreeNode(
 #[component]
 fn FileNode(name: String, path: String) -> Element {
     let ctx = use_context::<AppCtx>();
+    let ops = use_context::<Ops>();
     let backend = use_context::<SharedBackend>();
     let mut preview = use_signal(|| None::<(String, f64, f64)>);
     let ext = name
@@ -127,7 +128,7 @@ fn FileNode(name: String, path: String) -> Element {
 
     rsx! {
         div {
-            class: "tree-file",
+            class: if ctx.tabs.read().active_file().is_some_and(|file| matches!(file, crate::workspace_tabs::TabFile::Attachment(active) if active == &path)) { "tree-file active" } else { "tree-file" },
             title: "{path}",
             onmouseenter: {
                 let path = path.clone();
@@ -147,12 +148,10 @@ fn FileNode(name: String, path: String) -> Element {
             },
             onmouseleave: move |_| preview.set(None),
             onclick: {
-                let name = name.clone();
+                let path = path.clone();
                 move |_| {
-                    let mut ctx = ctx;
-                    if ctx.active_slug.peek().is_some() {
-                        ctx.editor_insert.set(Some(format!("![[{name}]]")));
-                    }
+                    preview.set(None);
+                    ops.send(AppOp::OpenFile { file: crate::workspace_tabs::TabFile::Attachment(path.clone()), new_tab: true });
                 }
             },
             oncontextmenu: {

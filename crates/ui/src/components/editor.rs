@@ -7,12 +7,11 @@ use dioxus::prelude::*;
 
 use crate::actions::{mark_dirty, toggle_theme};
 use crate::backend::SharedBackend;
-use crate::components::brand::BrandIcon;
 use crate::components::codemirror::{CodeMirrorEditor, use_codemirror};
+use crate::components::commands::BuiltinCommand;
 use crate::components::md_editor::MarkdownEditor;
-use crate::icons::{
-    IconBookOpen, IconFile, IconPanelRight, IconPencil, IconSquarePen, IconSunMoon,
-};
+use crate::components::workspace::NewTab;
+use crate::icons::{IconBookOpen, IconPanelRight, IconPencil, IconSunMoon};
 use crate::markdown::{embed_image_names, render_note_body};
 use crate::models::NoteInfo;
 use crate::ops::{AppOp, Ops};
@@ -72,77 +71,10 @@ pub fn EditorArea() -> Element {
     });
 
     if active.read().is_none() {
-        let notes = ctx.notes.read();
-        let history = ctx.recent_notes.read();
-        let recent: Vec<_> = history
-            .slugs()
-            .filter_map(|slug| notes.iter().find(|note| note.slug == slug))
-            .collect();
-        let project = project_label.read();
         return rsx! {
-            section { class: "welcome", id: "welcome",
-                div { class: "welcome-content",
-                    header { class: "welcome-heading",
-                        BrandIcon {}
-                        div {
-                            h1 { "Cobblestone" }
-                            if project.is_empty() || project.as_str() == "Cobblestone" {
-                                p { class: "welcome-project", "Your Markdown workspace" }
-                            } else {
-                                p { class: "welcome-project", "{project}" }
-                            }
-                        }
-                    }
-                    div { class: "welcome-actions",
-                        button {
-                            class: "welcome-button welcome-primary",
-                            r#type: "button",
-                            onclick: move |_| ctx.modal.set(ModalState::NewNote {
-                                folder: None,
-                                title: String::new(),
-                            }),
-                            IconSquarePen {}
-                            "New note"
-                        }
-                        if !notes.is_empty() {
-                            button {
-                                class: "welcome-button",
-                                r#type: "button",
-                                onclick: move |_| *ctx.focus_search_gen.write() += 1,
-                                "Find a note"
-                            }
-                        }
-                    }
-                    if !recent.is_empty() {
-                        section { class: "welcome-recent", aria_labelledby: "welcome-recent-title",
-                            h2 { id: "welcome-recent-title", "Recently opened" }
-                            ul {
-                                for note in recent {
-                                    {
-                                        let slug = note.slug.clone();
-                                        rsx! {
-                                            li { key: "{note.slug}",
-                                                button {
-                                                    class: "welcome-note",
-                                                    r#type: "button",
-                                                    title: "{note.slug}",
-                                                    onclick: move |_| ops.send(AppOp::OpenNote(slug.clone())),
-                                                    IconFile {}
-                                                    span { class: "welcome-note-text",
-                                                        span { class: "welcome-note-title", "{note.title}" }
-                                                        if let Some((folder, _)) = note.slug.rsplit_once('/') {
-                                                            span { class: "welcome-note-location", "{folder}" }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            NewTab {
+                on_new_note: move |_| BuiltinCommand::NewNote.run(ctx, ops),
+                on_open_file: move |_| ctx.modal.set(ModalState::FileSwitcher),
             }
         };
     }

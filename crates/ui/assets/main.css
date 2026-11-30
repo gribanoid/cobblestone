@@ -17,6 +17,7 @@
   --shadow:    rgba(0, 0, 0, .45);
   --backdrop:  rgba(0, 0, 0, .55);
   --sidebar-w: 260px;
+  --workspace-bar-height: 38px;
   --right-panel-w: 240px;
   --tree-indent: 14px;
   --tree-guide: color-mix(in srgb, var(--muted) 40%, var(--border));
@@ -85,7 +86,9 @@ input, textarea { font: inherit; outline: none; color: inherit }
 }
 .sidebar-header {
   display: flex; align-items: center; gap: 8px;
-  padding: 12px 10px 8px;
+  flex: 0 0 var(--workspace-bar-height);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
 }
 .logo {
   display: inline-flex; align-items: center; gap: 7px;
@@ -97,10 +100,10 @@ input, textarea { font: inherit; outline: none; color: inherit }
   height: 18px;
 }
 .app-icon-classic { image-rendering: pixelated; border-radius: 16%; }
-.search-wrap { padding: 6px 8px 4px }
+.search-wrap { padding: 9px 10px 4px }
 .search-input {
   width: 100%; background: var(--surface2); border: 1px solid transparent;
-  border-radius: 4px; color: var(--text); padding: 5px 10px; font-size: 12.5px;
+  border-radius: 6px; color: var(--text); padding: 6px 9px; font-size: 12.5px;
   transition: border-color .15s;
 }
 .search-input:focus { border-color: var(--accent) }
@@ -394,6 +397,10 @@ input, textarea { font: inherit; outline: none; color: inherit }
   flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
   background: var(--bg); color: var(--text);
 }
+.attachment-view { flex: 1; display: grid; place-items: center; min-height: 0; overflow: auto; }
+.attachment-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.attachment-view object { width: 100%; height: 100%; }
+.tree-file.active { background: var(--surface2); }
 .editor-container {
   display: flex; flex-direction: column; flex: 1; min-height: 0;
   background: var(--bg); color: var(--text);
@@ -902,63 +909,6 @@ input, textarea { font: inherit; outline: none; color: inherit }
   padding: 5px 8px; font-size: 12.5px; width: 100%; overflow-wrap: anywhere;
 }
 .panel-link:hover { color: var(--text); background: var(--surface2) }
-
-/* ─── Welcome ────────────────────────────────────────────────────────────── */
-.welcome {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: clamp(24px, 12vh, 112px) clamp(12px, 5%, 48px) 24px;
-}
-.welcome-content {
-  display: grid;
-  gap: 20px;
-  max-width: 560px;
-  margin-inline: auto;
-}
-.welcome-heading { display: flex; align-items: center; gap: 12px; }
-.welcome-heading .app-icon { width: 44px; height: 44px; }
-.welcome-heading > div { min-width: 0; }
-.welcome-heading h1 { font-size: clamp(22px, 4vw, 30px); font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
-.welcome-project { margin-top: 6px; color: var(--subtext); overflow-wrap: anywhere; }
-.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.welcome-recent { min-width: 0; margin-top: 8px; }
-.welcome-recent h2 { margin-bottom: 10px; font-size: 14px; font-weight: 600; }
-.welcome-recent ul {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  list-style: none;
-}
-.welcome-recent li + li { border-top: 1px solid var(--border); }
-.welcome-note {
-  display: flex; align-items: center; gap: 12px;
-  width: 100%; padding: 9px 12px; border-radius: 6px;
-  background: transparent; text-align: start;
-}
-.welcome-note:hover { background: var(--surface2); }
-.welcome-note .lucide { flex: 0 0 16px; width: 16px; height: 16px; color: var(--subtext); }
-.welcome-note-text { display: grid; gap: 2px; min-width: 0; }
-.welcome-note-title, .welcome-note-location {
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-.welcome-note-title { font-weight: 550; }
-.welcome-note-location { color: var(--subtext); font-size: 12px; }
-.welcome-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface2);
-  color: var(--text);
-}
-.welcome-button:hover { background: var(--overlay); }
-.welcome-primary:focus-visible { outline-color: var(--on-accent); }
-.welcome-button .lucide { width: 16px; height: 16px; }
-.welcome-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.welcome-primary:hover { background: var(--accent); filter: brightness(1.08); }
 
 .tree-context-menu {
   --menu-width: min(160px, calc(100vw - 16px));
