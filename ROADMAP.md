@@ -32,7 +32,7 @@ Items are roughly ordered by priority. Product stays **MIT**. See [README](READM
 ## v0.3 — Desktop shell
 
 - [x] Right info panel
-- [ ] Native file watcher + UI reload
+- [x] Watch the active vault and refresh the desktop UI after external changes
 - [ ] Graph view (force-directed)
 - [ ] Split editor/preview
 - [ ] Native menu / tray / notifications
@@ -85,11 +85,10 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 
 **Next:**
 
-1. Vault file-watcher / change events
-2. Incremental search index hooks (invalidate via watcher)
-3. Wikilink harden: `[[Note\|alias]]`, `#heading`, resolve by title
-4. Rewrite inbound links on rename/move
-5. Shared backup/restore API (lift from CLI)
+1. Incremental search index hooks (invalidate via watcher)
+2. Wikilink harden: `[[Note\|alias]]`, `#heading`, resolve by title
+3. Rewrite inbound links on rename/move
+4. Shared backup/restore API (lift from CLI)
 
 ### `cb` (CLI)
 
@@ -122,15 +121,14 @@ The shared UI includes the file tree, drag and drop, editor modes, command palet
 
 **Next:**
 
-1. Refresh the vault tree when closed notes or attachments change on disk
-2. Jump to headings and blocks from wikilinks
-3. Graph view and plugin availability in the web interface
+1. Jump to headings and blocks from wikilinks
+2. Graph view and plugin availability in the web interface
 
 ### `cobblestone-desktop`
 
 `launch_desktop` starts the UI and in-process plugin host. At startup, users can select a saved vault, open a folder or create the default vault.
 
-**Next:** watcher shell, menu/tray, window state, deep links to running app — keep UI in `cobblestone-ui`.
+**Next:** menu/tray, window state, deep links to running app — keep UI in `cobblestone-ui`.
 
 ### `cobblestone-plugin-api`
 
@@ -165,9 +163,12 @@ recovery for drafts. The graphical app can send items to Trash and restore them,
 the command palette supports keyboard navigation, and desktop can choose project
 folders using the native picker. The failure paths have regression tests.
 
-1. Watch the whole vault for filesystem changes. Refresh search and the tree for new, moved and deleted paths even when no note is open. Preserve unsaved drafts during refresh.
-2. Wikilink destinations. Scroll to headings and blocks. Preview proposed updates to inbound links before applying a move or rename.
-3. Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
+Desktop now watches the selected vault recursively and groups bursts of changes.
+The tree and active search refresh even when no note is open. Changes to other
+files update backlinks and attachment previews while preserving unsaved edits.
+
+1. Wikilink destinations. Scroll to headings and blocks. Preview proposed updates to inbound links before applying a move or rename.
+2. Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
 
 Release checks: workspace tests, desktop and WASM Clippy, JavaScript editor-bridge tests, and a temporary-vault smoke test covering save/reopen, project switching, images, Unicode editing, and backup/restore. Keep destructive checks away from a user's real vault.
 

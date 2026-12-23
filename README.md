@@ -126,12 +126,16 @@ Use `Ctrl+E` / `⌘E` to switch between editing and reading.
 
 To follow an Enter keypress in Live Preview, start with [bridge.js](crates/editor/src/bridge.js). It reads the selection from the text field and sends the cursor positions to [component.rs](crates/editor/src/component.rs). The [Rust editing code](crates/editor/src/edit.rs) uses those positions to split the Markdown line.
 
+The desktop app watches the selected vault, including its subfolders. When
+another editor or a sync tool changes files, Cobblestone updates the file tree,
+search results, backlinks and attachment previews. It reloads the active note
+if it has no unsaved edits. If the file changes or disappears while you edit,
+your draft stays open so you can save a copy or reload from disk.
+
 The desktop app journals unsaved edits in `.cobblestone/recovery` inside the
-project and reloads clean, open notes when they change on disk. After an
-interrupted session it recovers the draft. If the original changed or was
-deleted, recovery creates a separate note. When saving detects a disk change,
-the editor lets you view the disk version, save a copy of your draft, or discard
-the draft and reload. The web app warns before leaving a page with unsaved edits.
+vault. After an interrupted session it recovers the draft. If the original
+changed or was deleted, recovery creates a separate note. The web app warns
+before leaving a page with unsaved edits.
 
 The desktop **Projects** dialog can choose an existing folder using the system
 picker or a manually entered path. In the graphical app, deleted notes, folders
