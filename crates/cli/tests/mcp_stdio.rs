@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use cobblestone_core::Store;
 use serde_json::{Value, json};
 
 struct Server {
@@ -24,11 +25,16 @@ impl Drop for Server {
 
 impl Server {
     fn start(vault: &Path, write: bool) -> Self {
+        Self::with_flags(vault, if write { &["--allow-write"] } else { &[] })
+    }
+
+    fn with_trash(vault: &Path) -> Self {
+        Self::with_flags(vault, &["--allow-write", "--allow-delete"])
+    }
+
+    fn with_flags(vault: &Path, flags: &[&str]) -> Self {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cb"));
-        cmd.args(["mcp", "--vault"]).arg(vault);
-        if write {
-            cmd.arg("--allow-write");
-        }
+        cmd.args(["mcp", "--vault"]).arg(vault).args(flags);
         let child = cmd
             .env("CB_DIR", vault.join("unused"))
             .stdin(Stdio::piped())
@@ -110,6 +116,22 @@ impl Server {
             serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
         }))
     }
+
+    fn revision(&mut self, path: &str) -> String {
+        self.call("read_note", json!({"path":path})).unwrap()["revision"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    fn delete(&mut self, path: &str) -> Value {
+        let revision = self.revision(path);
+        self.call(
+            "delete_note",
+            json!({"path":path,"expected_revision":revision}),
+        )
+        .unwrap()
+    }
 }
 
 #[test]
@@ -119,7 +141,10 @@ fn read_only_tools_can_find_and_read_but_cannot_write() {
     let content = "# План\n\nЗадача";
     fs::write(&file, content).unwrap();
     let mut cb = Server::start(vault.path(), false);
-    assert_eq!(cb.tools(), ["list_notes", "read_note", "search_notes"]);
+    assert_eq!(
+        cb.tools(),
+        ["get_note_links", "list_notes", "read_note", "search_notes"]
+    );
     let list = cb.call("list_notes", json!({})).unwrap();
     assert_eq!(list["notes"][0]["title"], "План");
     let hits = cb.call("search_notes", json!({"query":"задача"})).unwrap();
@@ -130,6 +155,9 @@ fn read_only_tools_can_find_and_read_but_cannot_write() {
     let create = json!({"path":"New.md","content":"new"});
     let update = json!({"path":path,"expected_revision":note["revision"],"content":"replacement"});
     assert!(cb.call("create_note", create).is_err());
+    let patch = json!({"path":path,"expected_revision":note["revision"],"old_text":"Задача","new_text":"Готово"});
+    assert!(cb.call("patch_note", patch).is_err());
+    assert!(cb.call("append_note", update.clone()).is_err());
     assert!(cb.call("update_note", update).is_err());
     assert!(!vault.path().join("New.md").exists());
     assert_eq!(fs::read_to_string(file).unwrap(), content);
@@ -190,8 +218,11 @@ fn writes_are_scoped_and_preserve_existing_and_concurrently_edited_notes() {
     assert_eq!(
         cb.tools(),
         [
+            "append_note",
             "create_note",
+            "get_note_links",
             "list_notes",
+            "patch_note",
             "read_note",
             "search_notes",
             "update_note"
@@ -240,5 +271,225 @@ fn writes_are_scoped_and_preserve_existing_and_concurrently_edited_notes() {
                 .is_err()
         );
         assert!(!dir.path().join("New.md").exists());
+    }
+}
+
+#[test]
+fn patch_requires_a_unique_match_and_append_preserves_exact_text() {
+    let vault = tempfile::tempdir().unwrap();
+    let path = "План.md";
+    let file = vault.path().join(path);
+    let initial = "# План\r\n\r\nзадача ааа\r\nзадача 2\r\n";
+    fs::write(&file, initial).unwrap();
+    let mut cb = Server::start(vault.path(), true);
+    let initial_revision = cb.revision(path);
+    let patch = |old: &str| {
+        json!({
+            "path":path, "expected_revision":initial_revision, "old_text":old, "new_text":"готово"
+        })
+    };
+    for invalid in ["", "нет", "задача", "аа"] {
+        assert!(
+            cb.call("patch_note", patch(invalid)).is_err(),
+            "{invalid:?}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), initial);
+    let saved = cb.call("patch_note", patch("задача 2")).unwrap();
+    assert_eq!(saved["path"], path);
+    assert_ne!(saved["revision"], initial_revision);
+    assert_eq!(saved["revision"], cb.revision(path));
+    assert!(cb.call("patch_note", patch("задача ааа")).is_err());
+    let append = |revision: &Value| {
+        json!({
+            "path":path, "expected_revision":revision, "content":"\n  + строка 🪨  "
+        })
+    };
+    let appended = cb.call("append_note", append(&saved["revision"])).unwrap();
+    assert_eq!(appended["path"], path);
+    assert_ne!(appended["revision"], saved["revision"]);
+    assert_eq!(appended["revision"], cb.revision(path));
+    assert!(cb.call("append_note", append(&saved["revision"])).is_err());
+    assert_eq!(
+        fs::read_to_string(file).unwrap(),
+        "# План\r\n\r\nзадача ааа\r\nготово\r\n\n  + строка 🪨  "
+    );
+}
+
+#[test]
+fn trash_requires_both_flags_even_for_direct_tool_calls() {
+    let vault = tempfile::tempdir().unwrap();
+    let store = Store::with_root(vault.path().to_owned()).unwrap();
+    store.create("Active", "keep").unwrap();
+    store.create("Old", "deleted").unwrap();
+    let entry = store.trash_note("Old").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cb"))
+        .args(["mcp", "--vault"])
+        .arg(vault.path())
+        .arg("--allow-delete")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--allow-write"));
+    for write in [false, true] {
+        let mut cb = Server::start(vault.path(), write);
+        let revision = cb.revision("Active.md");
+        let args = json!({"path":"Active.md","expected_revision":revision});
+        assert!(cb.call("delete_note", args).is_err());
+        assert!(cb.call("list_trash", json!({})).is_err());
+        assert!(
+            cb.call("restore_note", json!({"trash_id":entry.id}))
+                .is_err()
+        );
+        assert_eq!(store.read("Active").unwrap(), "keep");
+        assert!(!store.exists("Old"));
+    }
+    assert_eq!(store.list_trash().unwrap(), [entry]);
+}
+
+#[test]
+fn deleted_notes_survive_restart_and_restore_only_to_a_free_path() {
+    let vault = tempfile::tempdir().unwrap();
+    let store = Store::with_root(vault.path().to_owned()).unwrap();
+    let path = "Задачи/План.md";
+    let text = "# Проект\r\n\r\nЧерновик 🪨\r\n";
+    store.create("Задачи/План", text).unwrap();
+    let mut cb = Server::with_trash(vault.path());
+    let tools = cb.tools();
+    for name in ["delete_note", "list_trash", "restore_note"] {
+        assert!(tools.iter().any(|tool| tool == name));
+    }
+    let first = cb.delete(path);
+    assert_eq!(first["path"], path);
+    assert!(first["deleted_at"].as_i64().unwrap() > 0);
+    assert!(!first["trash_id"].as_str().unwrap().is_empty());
+    assert!(!store.exists("Задачи/План"));
+    assert!(cb.call("read_note", json!({"path":path})).is_err());
+    assert_eq!(
+        cb.call("search_notes", json!({"query":"Черновик"}))
+            .unwrap()["total"],
+        0
+    );
+    drop(cb);
+
+    let mut cb = Server::with_trash(vault.path());
+    let trash = cb.call("list_trash", json!({})).unwrap();
+    assert_eq!(trash["notes"][0]["trash_id"], first["trash_id"]);
+    assert_eq!(trash["notes"][0]["path"], path);
+    assert_eq!(trash["notes"][0]["deleted_at"], first["deleted_at"]);
+    assert_eq!(trash["total"], 1);
+    let restore = json!({"trash_id":first["trash_id"]});
+    store.create("Задачи/План", "new").unwrap();
+    assert!(cb.call("restore_note", restore.clone()).is_err());
+    assert_eq!(store.read("Задачи/План").unwrap(), "new");
+    let second = cb.delete(path);
+    assert_ne!(second["trash_id"], first["trash_id"]);
+    assert!(cb.call("list_trash", json!({"limit":0})).is_err());
+    let page = cb
+        .call("list_trash", json!({"limit":1,"offset":1}))
+        .unwrap();
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["offset"], 1);
+    assert_eq!(page["notes"].as_array().unwrap().len(), 1);
+    let all = cb.call("list_trash", json!({})).unwrap();
+    assert_eq!(page["notes"][0], all["notes"][1]);
+    let restored = cb.call("restore_note", restore.clone()).unwrap();
+    assert_eq!(restored["path"], path);
+    assert_eq!(store.read("Задачи/План").unwrap(), text);
+    assert!(cb.call("restore_note", restore).is_err());
+    let remaining = store.list_trash().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, second["trash_id"]);
+}
+
+#[test]
+fn trash_excludes_folders_and_attachments_even_with_known_ids() {
+    let vault = tempfile::tempdir().unwrap();
+    let store = Store::with_root(vault.path().to_owned()).unwrap();
+    store.create("folder/note", "private").unwrap();
+    let folder = store.trash_folder("folder").unwrap();
+    let path = store.save_attachment(None, "scan.pdf", b"private").unwrap();
+    let attachment = store.trash_file(&path).unwrap();
+    let mut cb = Server::with_trash(vault.path());
+    let trash = cb.call("list_trash", json!({})).unwrap();
+    assert_eq!(trash["total"], 0);
+    assert_eq!(trash["notes"], json!([]));
+    for id in [folder.id.as_str(), attachment.id.as_str(), "../outside"] {
+        assert!(cb.call("restore_note", json!({"trash_id":id})).is_err());
+    }
+    assert_eq!(store.list_trash().unwrap().len(), 2);
+    assert!(!vault.path().join("folder").exists());
+    assert!(!vault.path().join(path).exists());
+}
+
+#[test]
+fn deletion_rejects_stale_missing_or_misdirected_revisions() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::with_root(root.path().join("vault")).unwrap();
+    store.create("A", "same").unwrap();
+    store.create("B", "same").unwrap();
+    let mut cb = Server::with_trash(&store.root);
+    let revision = cb.revision("A");
+    let delete = |path: &str| json!({"path":path,"expected_revision":revision});
+    assert!(cb.call("delete_note", json!({"path":"A.md"})).is_err());
+    let mut permanent = delete("A.md");
+    permanent["permanent"] = json!(true);
+    assert!(cb.call("delete_note", permanent).is_err());
+    assert_eq!(store.read("A").unwrap(), "same");
+    assert!(cb.call("delete_note", delete("B.md")).is_err());
+    store.write("A", "external edit").unwrap();
+    assert!(cb.call("delete_note", delete("A.md")).is_err());
+    assert_eq!(store.read("A").unwrap(), "external edit");
+    assert_eq!(store.read("B").unwrap(), "same");
+
+    let outside = root.path().join("outside.md");
+    fs::write(&outside, "same").unwrap();
+    for invalid in ["../outside.md", ".cobblestone/hidden.md", "/outside.md"] {
+        assert!(cb.call("delete_note", delete(invalid)).is_err());
+    }
+    #[cfg(unix)]
+    {
+        let file = store.root.join("A.md");
+        fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&outside, &file).unwrap();
+        assert!(cb.call("delete_note", delete("A.md")).is_err());
+        assert!(file.is_symlink());
+    }
+    assert_eq!(fs::read_to_string(outside).unwrap(), "same");
+    assert!(store.list_trash().unwrap().is_empty());
+}
+
+#[test]
+fn links_report_real_references_in_both_directions_and_page_by_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path();
+    fs::create_dir(vault.join("Планы")).unwrap();
+    fs::write(
+        vault.join("Планы/Год.md"),
+        "# Цели\n[[Лето#Июнь|план]] [[Лето]] [[Зима]]",
+    )
+    .unwrap();
+    fs::write(vault.join("Входящие.md"), "[[Планы/Год.md#Сроки|дата]]").unwrap();
+    fs::write(vault.join("Архив.md"), "[[Цели]]").unwrap();
+    fs::write(vault.join("Лето.md"), "# Лето\n\n## Июнь").unwrap();
+    fs::write(vault.join("Зима.md"), "# Зима").unwrap();
+    fs::write(vault.join("Пример.md"), "`[[Цели]]`").unwrap();
+    let mut cb = Server::start(vault, false);
+    let links = cb
+        .call(
+            "get_note_links",
+            json!({"path":"Планы/Год.md","offset":1,"limit":1}),
+        )
+        .unwrap();
+    assert_eq!(
+        links["backlinks"],
+        json!({"notes":[{"path":"Входящие.md","title":"Входящие"}],"total":2,"offset":1})
+    );
+    assert_eq!(
+        links["outgoing"],
+        json!({"notes":[{"path":"Лето.md","title":"Лето"}],"total":2,"offset":1})
+    );
+    for path in ["../outside.md", ".hidden.md", "unknown.md"] {
+        assert!(cb.call("get_note_links", json!({"path":path})).is_err());
     }
 }
