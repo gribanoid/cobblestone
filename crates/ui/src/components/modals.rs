@@ -267,66 +267,135 @@ fn ProjectFolderPicker(
     }
 }
 
+fn new_note_name<'a>(
+    raw: &'a str,
+    folder: &str,
+    notes: &[crate::models::NoteInfo],
+) -> Result<&'a str, &'static str> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Ok("");
+    }
+    let name = raw
+        .rsplit_once('.')
+        .filter(|(_, ext)| ext.eq_ignore_ascii_case("md"))
+        .map_or(raw, |(stem, _)| stem.trim());
+    if name.is_empty() || name.starts_with('.') || name.chars().any(char::is_control) {
+        return Err("Choose a visible note name.");
+    }
+    if name.contains(['/', '\\']) {
+        return Err("Choose the folder below and enter only the note name.");
+    }
+    let slug = if folder.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{folder}/{name}")
+    };
+    if notes.iter().any(|note| note.slug == slug) {
+        return Err("A note with this name already exists in this folder.");
+    }
+    Ok(name)
+}
+
+#[cfg(test)]
+#[test]
+fn note_names_accept_markdown_extensions_and_check_the_selected_folder() {
+    let notes = [crate::models::NoteInfo {
+        slug: "Work/Задачи".into(),
+        title: "План".into(),
+        created: String::new(),
+        modified: String::new(),
+        size: 0,
+        preview: String::new(),
+        tags: Vec::new(),
+    }];
+    assert_eq!(new_note_name("  Задачи.MD ", "", &notes), Ok("Задачи"));
+    assert_eq!(new_note_name("  ", "Work", &notes), Ok(""));
+    assert!(new_note_name("Задачи.md", "Work", &notes).is_err());
+    for invalid in [".md", ".", "..", ".hidden", "../outside", "A/B", r"A\B"] {
+        assert!(new_note_name(invalid, "", &notes).is_err());
+    }
+}
+
 #[component]
 fn NewNoteModal(folder: Option<String>, title: String) -> Element {
     let mut ctx = use_context::<AppCtx>();
     let ops = use_context::<Ops>();
     let mut draft = use_signal(|| title);
-    let hint = folder.clone().unwrap_or_else(|| "Root".into());
-
+    let mut location = use_signal(|| folder.unwrap_or_default());
+    let folders = use_memo(move || crate::util::collect_folder_paths(&ctx.tree.read()));
+    let suggestion = use_memo(move || {
+        crate::actions::untitled_names(&ctx.notes.read(), &location.read())
+            .next()
+            .unwrap_or_default()
+    });
+    let issue = new_note_name(&draft.read(), &location.read(), &ctx.notes.read()).err();
+    let mut pending = use_signal(|| false);
+    let disabled = issue.is_some() || *pending.read() || *ctx.busy.read();
+    let mut submit = move || {
+        if *pending.peek() || *ctx.busy.peek() {
+            return;
+        }
+        let folder = location.peek().clone();
+        let raw = draft.peek();
+        let Ok(name) = new_note_name(&raw, &folder, &ctx.notes.peek()) else {
+            return;
+        };
+        pending.set(true);
+        ops.send(AppOp::CreateNote {
+            title: name.to_owned(),
+            folder: (!folder.is_empty()).then_some(folder),
+        });
+    };
     rsx! {
-        div { class: "modal-backdrop", id: "note-modal", style: "display:flex",
-            div { class: "modal",
-                h3 { "New note" }
-                p { id: "note-modal-hint", "Folder: {hint}" }
+        div {
+            class: "modal-backdrop", id: "note-modal",
+            onclick: move |_| ctx.dismiss_overlays(),
+            div {
+                class: "modal new-note-dialog", role: "dialog", aria_modal: "true",
+                aria_labelledby: "new-note-heading",
+                onclick: move |event| event.stop_propagation(),
+                h3 { id: "new-note-heading", "New note" }
+                label { r#for: "note-title-input", "Name" }
                 input {
-                    id: "note-title-input",
-                    class: "modal-input",
-                    r#type: "text",
-                    placeholder: "Note title",
-                    autocomplete: "off",
-                    value: "{draft}",
-                    onmounted: move |e| { drop(e.data().set_focus(true)); },
-                    oninput: move |e| draft.set(e.value()),
-                    onkeydown: {
-                        let folder = folder.clone();
-                        move |e| {
-                            if e.data().key() == Key::Enter {
-                                e.prevent_default();
-                                submit_new_note(ops, draft.peek().clone(), folder.clone());
-                            }
+                    id: "note-title-input", class: "modal-input", r#type: "text",
+                    placeholder: "{suggestion}", autocomplete: "off", value: "{draft}",
+                    aria_invalid: issue.is_some(),
+                    aria_describedby: issue.map(|_| "new-note-error"),
+                    onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
+                    oninput: move |event| draft.set(event.value()),
+                    onkeydown: move |event| {
+                        if event.key() == Key::Enter && !event.is_composing() {
+                            event.prevent_default();
+                            if !event.is_auto_repeating() { submit(); }
                         }
                     },
                 }
+                if let Some(message) = issue {
+                    div { id: "new-note-error", role: "alert", "{message}" }
+                }
+                label { r#for: "new-note-folder", "Folder" }
+                select {
+                    id: "new-note-folder", class: "modal-input", value: "{location}",
+                    onchange: move |event| location.set(event.value()),
+                    option { value: "", "Vault root" }
+                    for path in folders.read().iter() {
+                        option { key: "{path}", value: "{path}", selected: *location.read() == *path, "{path}" }
+                    }
+                }
                 div { class: "modal-actions",
                     button {
-                        class: "tb-btn",
-                        onclick: move |_| ctx.modal.set(ModalState::None),
-                        "Cancel"
+                        class: "tb-btn", r#type: "button",
+                        onclick: move |_| ctx.dismiss_overlays(), "Cancel"
                     }
                     button {
-                        class: "tb-btn primary",
-                        onclick: move |_| {
-                            submit_new_note(ops, draft.peek().clone(), folder.clone());
-                        },
-                        "Create"
+                        class: "tb-btn primary", r#type: "button", disabled,
+                        onclick: move |_| submit(), "Create note"
                     }
                 }
             }
         }
     }
-}
-
-fn submit_new_note(ops: Ops, raw: String, folder: Option<String>) {
-    let title = {
-        let t = raw.trim();
-        if t.is_empty() {
-            format!("Note {}", now_ms())
-        } else {
-            t.to_string()
-        }
-    };
-    ops.send(AppOp::CreateNote { title, folder });
 }
 
 #[component]
@@ -544,12 +613,4 @@ fn DeleteModal(title: String, message: String) -> Element {
             }
         }
     }
-}
-
-fn now_ms() -> u64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }

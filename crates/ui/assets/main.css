@@ -380,19 +380,21 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .attachment-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .attachment-view object { width: 100%; height: 100%; }
 .editor-container {
+  --note-inset: clamp(16px, 3.8%, 44px);
   display: flex; flex-direction: column; flex: 1; min-height: 0;
   background: var(--bg); color: var(--text);
 }
 .toolbar {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 20px; border-bottom: 1px solid var(--border);
-  background: var(--bg); gap: 10px;
-  min-height: 42px;
+  padding: 22px 14px 0 var(--note-inset); gap: 12px;
 }
 .note-title-input {
-  flex: 1; background: none; border: none;
-  color: var(--text); font-size: 15px; font-weight: 600; min-width: 0;
+  flex: 1; min-width: 0; appearance: none; background: none; border: none;
+  color: var(--text); font-size: 24px; font-weight: 650; line-height: 1.35;
+  letter-spacing: -.025em; caret-color: var(--accent); text-overflow: ellipsis;
 }
+.note-title-input:focus-visible { outline: none; text-overflow: clip }
+.note-title-input::selection { background: color-mix(in srgb, var(--accent) 32%, transparent) }
 .note-title-input::placeholder { color: var(--muted) }
 .toolbar-actions { display: flex; gap: 4px; align-items: center }
 .tb-btn {
@@ -500,7 +502,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 40px;
+  padding: 14px var(--note-inset) 28px;
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
   font-size: 15px;
   line-height: 1.7;
@@ -804,7 +806,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
 /* ─── Reading view ───────────────────────────────────────────────────────── */
 .reading-view {
   flex: 1; min-width: 0; overflow: auto;
-  padding: 24px clamp(12px, 4%, 48px); font-size: 15px; line-height: 1.75;
+  padding: 14px var(--note-inset) 24px; font-size: 15px; line-height: 1.75;
   max-width: 860px; margin: 0 auto; overflow-wrap: anywhere;
 }
 .reading-view h1 { font-size: 1.8em; color: var(--text); font-weight: 700; margin: 0 0 20px; padding-bottom: 6px; border-bottom: 1px solid var(--border) }
@@ -947,6 +949,28 @@ input, textarea { font: inherit; outline: none; color: inherit }
 }
 .modal-input:focus { border-color: var(--accent) }
 .modal-input::placeholder { color: var(--muted) }
+.modal.new-note-dialog {
+  width: 400px; padding: 22px 24px; border-radius: 14px;
+  background: var(--bg); border-color: var(--overlay);
+}
+.new-note-dialog h3 { margin-bottom: 18px; font-size: 18px; letter-spacing: -.02em }
+.new-note-dialog label {
+  display: block; margin: 14px 0 6px;
+  font-size: 12px; font-weight: 500; color: var(--subtext);
+}
+.new-note-dialog .modal-input {
+  margin: 0; height: 38px; border-radius: 7px; padding: 0 10px;
+  font: inherit; font-size: 13px; background: var(--surface);
+}
+.new-note-dialog .modal-input:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+}
+.new-note-dialog .modal-input[aria-invalid="true"] { border-color: var(--red); box-shadow: none }
+#new-note-error { color: var(--red); margin-top: 6px; font-size: 12px }
+.new-note-dialog .modal-actions { margin-top: 22px }
+.new-note-dialog .tb-btn { padding: 8px 14px; border-radius: 7px }
+.new-note-dialog .tb-btn:disabled { opacity: .48; cursor: default }
 
 /* ─── Error toast ────────────────────────────────────────────────────────── */
 .error-toast {
@@ -970,7 +994,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
 /* ─── Editor modes / projects ─────────────────────────────────────────────── */
 .source-editor {
   width: 100%; min-width: 0; resize: none;
-  background: var(--bg); color: var(--text); border: none; padding: 16px 20px;
+  background: var(--bg); color: var(--text); border: none; padding: 16px var(--note-inset);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px;
   line-height: 1.55; outline: none;
 }
@@ -978,6 +1002,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
   flex: 1; min-width: 0; min-height: 0;
 }
 .cb-codemirror-surface { height: 100%; }
+.cb-codemirror .cm-editor .cm-line { padding-inline: var(--note-inset) }
 .reading-view a.cb-wikilink {
   color: var(--accent);
   text-decoration: none;
@@ -1089,7 +1114,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
   .right-panel.right-panel-collapsed { display: none; }
 }
 @media (max-width: 540px) {
-  .toolbar { flex-wrap: wrap; padding: 6px 10px; gap: 6px; }
-  .note-title-input { flex-basis: 100%; }
-  .toolbar-actions { width: 100%; justify-content: space-between; }
+  .toolbar { flex-wrap: wrap-reverse; gap: 6px; padding-top: 8px; }
+  .note-title-input { flex-basis: 100%; font-size: 21px; }
+  .toolbar-actions { margin-left: auto; }
 }

@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::actions::{reveal_folder, schedule_search, toggle_expand_all};
+use crate::components::commands::BuiltinCommand;
 use crate::components::tree::VaultTree;
 use crate::icons::{
     IconArrowUpDown, IconCheck, IconChevronsUpDown, IconFile, IconFolder, IconFolderPlus,
@@ -117,10 +118,7 @@ fn SidebarFiles() -> Element {
                     aria_label: "New note",
                     onclick: move |_| {
                         sort_open.set(false);
-                        ops.send(AppOp::CreateNote {
-                            folder: None,
-                            title: String::new(),
-                        });
+                        BuiltinCommand::NewNote.run(ctx, ops);
                     },
                     IconSquarePen {}
                 }

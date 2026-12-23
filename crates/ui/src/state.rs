@@ -144,6 +144,15 @@ impl AppCtx {
         ctx
     }
 
+    pub(crate) fn draft_title_or(&self, saved: String) -> String {
+        let draft = self.active_title.read();
+        if draft.trim().is_empty() {
+            saved
+        } else {
+            draft.trim().to_owned()
+        }
+    }
+
     pub fn show_error(&mut self, msg: impl Into<String>) {
         self.error.set(Some(msg.into()));
     }

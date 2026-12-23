@@ -898,6 +898,8 @@ fn restore_line_caret_when(
 
               const place = () => {{
                 if (token !== window.__cbMdCaretToken) return;
+                const active = document.activeElement;
+                if (active && active !== document.body && !active.closest('.cb-md-editor')) return;
                 const el = resolveEl();
                 if (!el) return false;
                 // Critical: do not re-focus an already-focused field.
@@ -963,10 +965,7 @@ fn schedule_blur_cleanup(
             r#"
             await new Promise((r) => setTimeout(r, 40));
             const a = document.activeElement;
-            const stay = !!(a && a.closest && a.closest('.cb-md-editor') &&
-              (a.classList.contains('cb-md-input') || a.classList.contains('cb-md-textarea') ||
-               a.classList.contains('cb-md-editor')));
-            dioxus.send(stay);
+            dioxus.send(!!a && a !== document.body);
             "#,
         );
         let stay = eval.recv::<bool>().await.unwrap_or(false);

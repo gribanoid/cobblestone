@@ -178,9 +178,14 @@ pub fn EditorArea() -> Element {
                     onkeydown: move |event| {
                         if event.is_composing() { return; }
                         match event.key() {
-                            Key::Enter => {
+                            Key::Enter if mode.is_editing() => {
                                 event.prevent_default();
-                                ops.send(AppOp::Save);
+                                if !event.is_auto_repeating() {
+                                    ops.send(AppOp::SubmitTitle {
+                                        editor_revision,
+                                        project_revision: *ctx.project_revision.peek(),
+                                    });
+                                }
                             }
                             Key::Escape => {
                                 title.set(ctx.persisted_title.peek().clone());
@@ -280,7 +285,7 @@ pub fn EditorArea() -> Element {
                     }
                 }
             }
-            div { class: "editor-wrap",
+            div { class: "editor-wrap", "data-note-key": "{note_key}",
                 match mode {
                     EditorMode::LivePreview => rsx! {
                         MarkdownEditor { key: "{note_key}", image_srcs: image_srcs }

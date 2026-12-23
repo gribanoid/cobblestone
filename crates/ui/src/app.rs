@@ -225,7 +225,10 @@ pub fn App() -> Element {
         set_document_theme(theme.read().as_str());
     });
 
-    let reviewing = matches!(&*ctx.modal.read(), crate::state::ModalState::LinkReview(_));
+    let modal_open = matches!(
+        &*ctx.modal.read(),
+        crate::state::ModalState::LinkReview(_) | crate::state::ModalState::NewNote { .. }
+    );
     rsx! {
         document::Stylesheet { href: CSS }
         document::Title { "Cobblestone" }
@@ -235,7 +238,7 @@ pub fn App() -> Element {
             "data-editor-revision": "{ctx.editor_revision}",
             "data-project-revision": "{ctx.project_revision}",
             "data-dirty": "{ctx.is_dirty}",
-            tabindex: if reviewing { "-1" } else { "0" },
+            tabindex: if modal_open { "-1" } else { "0" },
             onkeydown: move |e| {
                 if e.is_composing() { return; }
                 if e.data().key() == Key::Escape {
@@ -251,7 +254,7 @@ pub fn App() -> Element {
                     command.run(ctx, ops);
                 }
             },
-            div { display: "contents", "inert": reviewing.then_some(""),
+            div { display: "contents", "inert": modal_open.then_some(""),
                 Sidebar {}
                 main { class: "content",
                     TabStrip {}

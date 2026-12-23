@@ -131,7 +131,7 @@ impl BuiltinCommand {
         match self {
             Self::CommandPalette => ctx.modal.set(ModalState::CommandPalette),
             Self::OpenFile => ctx.modal.set(ModalState::FileSwitcher),
-            Self::NewNote => ops.send(AppOp::CreateNote {
+            Self::NewNote => ctx.modal.set(ModalState::NewNote {
                 folder: None,
                 title: String::new(),
             }),

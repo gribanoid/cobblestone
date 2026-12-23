@@ -816,8 +816,7 @@ pub async fn create_note(
         ctx.busy.set(false);
         return;
     }
-    let untitled = title.trim().is_empty();
-    let created = if untitled {
+    let created = if title.trim().is_empty() {
         create_untitled_note(ctx, &backend, folder.as_deref()).await
     } else {
         backend.create_note(&title, folder.as_deref()).await
@@ -826,28 +825,42 @@ pub async fn create_note(
         Ok(slug) => {
             ctx.sidebar_search.set(false);
             if let Some(f) = &folder {
-                ctx.expanded.write().insert(f.clone());
+                expand_folder_path(&mut ctx.expanded.write(), f);
             }
             reload_tree(ctx, backend.clone()).await;
-            ctx.busy.set(false);
             open_note(ctx, backend, slug.clone()).await;
-            if untitled && ctx.active_slug.peek().as_ref() == Some(&slug) {
-                let eval = document::eval(
-                    r#"
-                    const title = await dioxus.recv();
-                    requestAnimationFrame(() => {
-                        const field = document.getElementById('note-title');
-                        if (field?.value === title) { field.focus(); field.select(); }
-                    });
-                "#,
-                );
-                let _ = eval.send(ctx.active_title.peek().as_str());
+            if ctx.active_slug.peek().as_ref() == Some(&slug) {
+                crate::ops::focus_note_body(ctx);
             }
-            return;
         }
-        Err(e) => ctx.show_error(e),
+        Err(e) => {
+            ctx.modal.set(ModalState::NewNote { folder, title });
+            ctx.show_error(e);
+        }
     }
     ctx.busy.set(false);
+}
+
+pub(crate) fn untitled_names(
+    notes: &[crate::models::NoteInfo],
+    folder: &str,
+) -> impl Iterator<Item = String> + use<> {
+    let known: HashSet<String> = notes
+        .iter()
+        .filter_map(|note| {
+            let (parent, name) = note.slug.rsplit_once('/').unwrap_or(("", &note.slug));
+            (parent == folder && name.starts_with("Untitled")).then(|| name.to_owned())
+        })
+        .collect();
+    (0u32..)
+        .map(|number| {
+            if number == 0 {
+                "Untitled".into()
+            } else {
+                format!("Untitled {number}")
+            }
+        })
+        .filter(move |title| !known.contains(title))
 }
 
 async fn create_untitled_note(
@@ -855,25 +868,8 @@ async fn create_untitled_note(
     backend: &SharedBackend,
     folder: Option<&str>,
 ) -> Result<String, String> {
-    let known: HashSet<String> = ctx
-        .notes
-        .peek()
-        .iter()
-        .filter_map(|note| {
-            let (parent, name) = note.slug.rsplit_once('/').unwrap_or(("", &note.slug));
-            (parent == folder.unwrap_or_default() && name.starts_with("Untitled"))
-                .then(|| name.to_owned())
-        })
-        .collect();
-    for number in 0u32.. {
-        let title = if number == 0 {
-            "Untitled".into()
-        } else {
-            format!("Untitled {number}")
-        };
-        if known.contains(&title) {
-            continue;
-        }
+    let names = untitled_names(&ctx.notes.peek(), folder.unwrap_or_default());
+    for title in names {
         match backend.create_note(&title, folder).await {
             Ok(slug) => return Ok(slug),
             Err(error) => {
@@ -1945,6 +1941,72 @@ mod tests {
         });
     }
     #[test]
+    fn new_note_dialog_leaves_the_vault_untouched_until_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("Untitled", "# Untitled").unwrap();
+        store
+            .write("Work/Ideas/Untitled 1", "# Untitled 1")
+            .unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                load_project(ctx, backend.clone()).await;
+                let folder = Some("Work/Ideas".to_owned());
+                handle_context_action(
+                    ctx,
+                    ContextAction::NewNote {
+                        folder: folder.clone(),
+                    },
+                );
+                assert_eq!(
+                    *ctx.modal.peek(),
+                    ModalState::NewNote {
+                        folder: folder.clone(),
+                        title: String::new()
+                    }
+                );
+                ctx.dismiss_overlays();
+                assert!(!dir.path().join("Work/Ideas/Untitled.md").exists());
+                assert_eq!(ctx.notes.peek().len(), 2);
+                assert_eq!(
+                    untitled_names(&ctx.notes.peek(), "").next().unwrap(),
+                    "Untitled 1"
+                );
+                assert_eq!(
+                    untitled_names(&ctx.notes.peek(), "Work/Ideas")
+                        .next()
+                        .unwrap(),
+                    "Untitled"
+                );
+                create_note(ctx, backend.clone(), "План".into(), folder.clone()).await;
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("Work/Ideas/План"));
+                assert!(ctx.expanded.peek().contains("Work"));
+                assert!(ctx.expanded.peek().contains("Work/Ideas"));
+                assert_eq!(&*ctx.active_content.peek(), "");
+                ctx.active_title.set("Черновик".into());
+                assert_eq!(ctx.draft_title_or("План".into()), "Черновик");
+                ctx.active_title.set("План".into());
+                create_note(ctx, backend.clone(), "План".into(), folder.clone()).await;
+                assert_eq!(
+                    *ctx.modal.peek(),
+                    ModalState::NewNote {
+                        folder,
+                        title: "План".into()
+                    }
+                );
+                assert_eq!(
+                    backend.get_note("Work/Ideas/План").await.unwrap().content,
+                    "# План\n\n"
+                );
+            });
+        });
+    }
+
+    #[test]
     fn tabs_save_and_remap_edited_notes_on_switch_and_close() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::with_root(dir.path().to_owned()).unwrap();
@@ -2096,9 +2158,6 @@ pub fn handle_context_action(mut ctx: AppCtx, action: ContextAction) {
     close_context_menu(ctx);
     match action {
         ContextAction::NewNote { folder } => {
-            if let Some(f) = &folder {
-                ctx.expanded.write().insert(f.clone());
-            }
             ctx.modal.set(ModalState::NewNote {
                 folder,
                 title: if *ctx.sidebar_search.peek() {

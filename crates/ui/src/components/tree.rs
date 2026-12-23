@@ -340,6 +340,11 @@ fn NoteNode(
     } else {
         format!("{title}\n{slug}.md")
     };
+    let title = if is_active {
+        ctx.draft_title_or(title)
+    } else {
+        title
+    };
     rsx! {
         button {
             r#type: "button",

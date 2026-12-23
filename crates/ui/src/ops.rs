@@ -12,7 +12,7 @@ use crate::actions::{
     run_search, switch_vault, toggle_reading,
 };
 use crate::backend::SharedBackend;
-use crate::state::AppCtx;
+use crate::state::{AppCtx, ModalState};
 use crate::workspace_tabs::{TabFile, WorkspaceTabs};
 
 #[cfg(feature = "desktop")]
@@ -61,6 +61,10 @@ pub enum AppOp {
         folder: Option<String>,
     },
     Save,
+    SubmitTitle {
+        editor_revision: u64,
+        project_revision: u64,
+    },
     SwitchVault(String),
     ToggleReading,
     ResolveDiskChange {
@@ -81,6 +85,37 @@ pub enum AppOp {
 }
 
 pub type Ops = Coroutine<AppOp>;
+
+fn can_focus_body(ctx: AppCtx) -> bool {
+    ctx.editor_mode.peek().is_editing()
+        && ctx.disk_change.peek().is_none()
+        && *ctx.modal.peek() == ModalState::None
+}
+
+pub(crate) fn focus_note_body(ctx: AppCtx) {
+    if !can_focus_body(ctx) {
+        return;
+    }
+    let Some(slug) = ctx.active_slug.peek().clone() else {
+        return;
+    };
+    let eval = document::eval(
+        r#"
+        const key = await dioxus.recv();
+        for (let frame = 0; frame < 30; frame++) {
+            await new Promise(requestAnimationFrame);
+            const wrap = document.querySelector('#editor-area .editor-wrap');
+            if (wrap?.dataset.noteKey !== key) continue;
+            const active = document.activeElement;
+            if (active && active !== document.body && active.id !== 'note-title') return;
+            if (document.querySelector('.modal-backdrop, .disk-conflict')) return;
+            const field = wrap.querySelector('.cm-content[contenteditable=true], textarea.source-editor, .cb-md-input, .cb-md-textarea');
+            if (field) { field.focus(); return; }
+        }
+        "#,
+    );
+    let _ = eval.send(format!("{slug}:{}", *ctx.editor_revision.peek()));
+}
 
 pub fn spawn_ops(ctx: AppCtx, backend: SharedBackend) -> Ops {
     #[cfg(feature = "desktop")]
@@ -206,6 +241,20 @@ async fn dispatch(
         AppOp::MoveNote { slug, folder } => move_note_to_folder(ctx, backend, slug, folder).await,
         AppOp::Save => {
             let _ = flush_save(ctx, backend).await;
+        }
+        AppOp::SubmitTitle {
+            editor_revision,
+            project_revision,
+        } => {
+            if editor_revision != *ctx.editor_revision.peek()
+                || project_revision != *ctx.project_revision.peek()
+                || !can_focus_body(ctx)
+            {
+                return;
+            }
+            if flush_save(ctx, backend).await {
+                focus_note_body(ctx);
+            }
         }
         AppOp::SwitchVault(path) => switch_vault(ctx, backend, path).await,
         AppOp::ToggleReading => toggle_reading(ctx),

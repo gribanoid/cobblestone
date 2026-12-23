@@ -85,6 +85,11 @@ fn FileTab(tab: WorkspaceTab, title: String, selected: bool) -> Element {
     let ops = use_context::<Ops>();
     let id = tab.id;
     let tabindex = if selected { "0" } else { "-1" };
+    let title = if selected && matches!(tab.file, Some(TabFile::Note(_))) {
+        ctx.draft_title_or(title)
+    } else {
+        title
+    };
     let tooltip = tab.file.as_ref().map_or("New tab", TabFile::path);
     rsx! {
         div { class: "workspace-tab", "data-active": "{selected}",
