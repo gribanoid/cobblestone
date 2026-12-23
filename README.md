@@ -71,7 +71,7 @@ Run `make ci` locally for formatting, Clippy, tests and Rust documentation. GitH
 | Format | `cargo fmt --check` |
 | Lints | `cargo clippy -D warnings` (desktop + wasm) |
 | Web bundle | `make web-build` (HTML, WASM and stylesheets) |
-| Tests | `make test` (workspace + editor bridge; requires Node.js 22+) |
+| Tests | `make test` (Rust workspace, MCP stdio, editor and reading view, requires Node.js 22+) |
 | Docs | `make doc` (rustdoc with `-D warnings`) |
 | Advisories | `cargo deny` |
 | Memory bugs (core) | AddressSanitizer on nightly |
@@ -88,6 +88,8 @@ In a local exercise, extend that test to create two notes and check that creatin
 
 Next, follow `cb ls` from the `Command` enum and its `match` in [`crates/cli/src/main.rs`](crates/cli/src/main.rs) into the store. Compare the same storage call from the browser API in [`crates/cli/src/web.rs`](crates/cli/src/web.rs) and the desktop backend in [`crates/ui/src/backend/direct.rs`](crates/ui/src/backend/direct.rs).
 
+For an example of a closure, follow `update_note` in [the MCP server](crates/cli/src/mcp.rs) to `Store::replace_if`. The server supplies a function that compares revisions. The store calls it at most once with the current Markdown, which is why the argument is `impl FnOnce(&str) -> bool`. Run `cargo test -p cobblestone-core --locked conditional_edits` to see how a rejected change leaves the original file intact.
+
 To see how Cargo features combine across dependencies, run `cargo tree -p cb --locked -e features -i tokio`. The CLI requests `macros`, `net`, and `rt-multi-thread`. The feature tree also shows what Axum and the static file server enable.
 
 ---
@@ -97,8 +99,8 @@ To see how Cargo features combine across dependencies, run `cargo tree -p cb --l
 | | Cobblestone |
 |---|---|
 | **Storage** | Plain `.md` files in your selected vault (nested folders supported) |
-| **Privacy** | 100% local — nothing leaves your machine |
-| **Interfaces** | Native desktop app · Browser UI · Terminal CLI |
+| **Privacy** | Notes stay on disk. Optional MCP clients can access a vault you select and may send content to their provider. |
+| **Interfaces** | Native desktop app · Browser UI · Terminal CLI · Local MCP server |
 | **License** | MIT |
 | **Lock-in** | None — edit files with any text editor |
 | **Cost** | Free, always |
@@ -112,7 +114,7 @@ Desktop and browser share the same **Dioxus** UI (`cobblestone-ui`). Desktop cal
 **Features:**
 
 - Open files in tabs. The **+** button opens a blank tab with **New note** and **Go to file**.
-- The folder button shows the file tree. The magnifier opens vault search.
+- The folder button shows the file tree. The magnifier opens vault search with highlighted matches and excerpts.
 - Folders — create, rename, move, delete (with confirmation)
 - Notes — create, rename, move, delete; drag-and-drop in the tree
 - Context menus (right-click on notes and folders)
@@ -147,9 +149,15 @@ To rebuild the bundled CodeMirror asset after changing its source, run
 `npm ci` and `npm run build` in `crates/ui/codemirror`. Cargo uses the checked-in
 bundle directly.
 
-Wikilinks (`[[Note Title]]`) appear in the info panel and open matching notes from Reading view.
-Links such as `[[Plan#Dates|deadline]]` and `[[Plan#^task]]` count as links to
-`Plan`. The info panel skips image embeds and links inside code examples.
+In Reading view, follow `[[Plan#Dates|deadline]]` to a heading, or `[[#Dates]]`
+to a heading in the current note. To link directly to a paragraph, end it with
+a space and a block identifier such as `^task`, then use `[[Plan#^task]]`.
+Put the identifier on a separate line after a blank line to target a whole list or quote.
+
+Links resolve by vault-relative path, title, then filename. Use a full path such
+as `[[work/Plan.md#Dates]]` if multiple notes share a name. The info panel
+skips image embeds and code examples. Click a backlink to open its source in
+Reading view and highlight the first passage that references the current note.
 
 | Shortcut | Action |
 |----------|--------|
@@ -217,6 +225,7 @@ cobblestone/
   Makefile
   crates/
     core/          # cobblestone-core — storage, search, tree, wikilink graph
+    markdown/      # cobblestone-markdown — shared wikilink parsing and resolution
     cli/           # cb binary (clap · ratatui · axum web server)
     ui/            # cobblestone-ui — shared Dioxus UI (desktop + WASM web)
     desktop-app/   # cobblestone-desktop — native Dioxus window + DirectStore
@@ -258,6 +267,46 @@ cb web --port 8080        # custom port
 ```
 
 Notes in subfolders appear in `cb ls` and search with their full slug (e.g. `ideas/project-alpha`).
+
+### Local MCP server
+
+The CLI can serve one existing vault over standard input and output. Build
+with `cargo build -p cb --release --locked` and configure your MCP client to
+launch the resulting `target/release/cb` binary (`cb.exe` on Windows).
+The desktop app can stay closed. The server opens no network port and
+ignores the default vault, `CB_DIR` and desktop project switches.
+
+For clients that accept an `mcpServers` configuration, replace both absolute paths.
+
+```json
+{
+  "mcpServers": {
+    "cobblestone": {
+      "command": "/absolute/path/to/cb",
+      "args": ["mcp", "--vault", "/absolute/path/to/Notes", "--allow-write"]
+    }
+  }
+}
+```
+
+Omit `--allow-write` for read-only access. Only connect a client you trust.
+Its model provider may receive the notes returned by tools. Use a separate
+folder to share a smaller set of notes.
+
+| Tool | Arguments | Behavior |
+|---|---|---|
+| `list_notes` | Optional `offset`, `limit` | Lists relative paths and titles in path order, 30 per page by default, up to 100. |
+| `search_notes` | `query`, optional `offset`, `limit` | Matches paths, titles and body text without regard to case. |
+| `read_note` | `path` | Returns full Markdown and a revision tied to the path and content. |
+| `create_note` | `path`, `content` | Creates a note and any missing parent folders. Fails if the note already exists. |
+| `update_note` | `path`, `content`, `expected_revision` | Replaces the full Markdown only if the revision still matches. |
+
+Use paths like `Work/Plan.md`. The last two tools require `--allow-write`.
+Read before editing, preserve unrelated content and pass the returned
+`revision` as `expected_revision`. On conflict, read again and reconcile
+the changes. The server serializes its own requests and checks the file
+just before atomic replacement. Other applications can still write concurrently.
+There are no delete, move, shell or vault-switching tools.
 
 ### Interactive TUI — `cb -i`
 

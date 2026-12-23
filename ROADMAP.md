@@ -24,7 +24,7 @@ Items are roughly ordered by priority. Product stays **MIT**. See [README](READM
 - [x] Attachments / `![[image]]` paste
 
 - [x] Clickable `[[wikilinks]]` in Reading view
-- [ ] Backlink line highlights
+- [x] Open a backlink and highlight the first referencing passage
 - [ ] Pinned notes; shell completions; TUI folder tree / mouse
 
 ---
@@ -43,7 +43,7 @@ Items are roughly ordered by priority. Product stays **MIT**. See [README](READM
 ## v0.4 — Web
 
 - [ ] Editor polish on WASM (clipboard parity)
-- [ ] Search match highlights
+- [x] Search match highlights and excerpts
 - [x] Nested folders
 - [ ] PWA / offline SW
 
@@ -86,13 +86,12 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 **Next:**
 
 1. Incremental search index hooks (invalidate via watcher)
-2. Resolve heading and block destinations within linked notes
-3. Rewrite inbound links on rename/move
-4. Shared backup/restore API (lift from CLI)
+2. Rewrite inbound links on rename/move
+3. Shared backup/restore API (lift from CLI)
 
 ### `cb` (CLI)
 
-**Shipped:** ls/new/show/edit/rm/search, TUI, web, backup/restore, plugin + project commands.
+**Shipped:** ls/new/show/edit/rm/search, TUI, web, backup/restore, plugin + project commands, local MCP server with optional revision-checked writes.
 
 **Next:**
 
@@ -121,7 +120,7 @@ The shared UI includes the file tree, drag and drop, editor modes, command palet
 
 **Next:**
 
-1. Jump to headings and blocks from wikilinks
+1. Preview inbound link updates before renaming or moving a note
 2. Graph view and plugin availability in the web interface
 
 ### `cobblestone-desktop`
@@ -167,7 +166,11 @@ Desktop now watches the selected vault recursively and groups bursts of changes.
 The tree and active search refresh even when no note is open. Changes to other
 files update backlinks and attachment previews while preserving unsaved edits.
 
-1. Wikilink destinations. Scroll to headings and blocks. Preview proposed updates to inbound links before applying a move or rename.
+Reading view now follows aliases, headings and block identifiers within or
+across notes. Backlinks highlight the first referencing passage. Search
+highlights matches in titles, paths and excerpts on desktop and web.
+
+1. Preview proposed updates to inbound links before applying a move or rename.
 2. Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
 
 Release checks: workspace tests, desktop and WASM Clippy, JavaScript editor-bridge tests, and a temporary-vault smoke test covering save/reopen, project switching, images, Unicode editing, and backup/restore. Keep destructive checks away from a user's real vault.
