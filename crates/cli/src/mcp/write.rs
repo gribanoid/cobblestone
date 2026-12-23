@@ -44,7 +44,7 @@ fn edit(
     expected: &str,
     change: impl FnOnce(&mut String) -> Result<()>,
 ) -> Result<Value> {
-    let id = note_id(path)?;
+    let id = existing_id(store, path)?;
     let mut content = store.read(&id).context("Note not found or inaccessible")?;
     ensure!(revision(&id, &content) == expected, CONFLICT);
     change(&mut content)?;
@@ -67,6 +67,8 @@ impl Notes {
             store.create(&id, &args.content).context(
                 "Cannot create note. Check the path and whether the note already exists",
             )?;
+            let id = existing_id(store, &args.path)
+                .context("Note created but its path could not be verified. Read before retrying")?;
             Ok(saved(&id, &args.content))
         })
         .await
@@ -82,7 +84,7 @@ impl Notes {
     )]
     async fn update_note(&self, Parameters(args): Parameters<Update>) -> CallToolResult {
         self.with_vault(move |store| {
-            let id = note_id(&args.path)?;
+            let id = existing_id(store, &args.path)?;
             replace(store, &id, &args.expected_revision, &args.content)
         })
         .await

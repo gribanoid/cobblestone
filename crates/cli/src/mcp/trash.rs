@@ -40,7 +40,7 @@ impl Notes {
     )]
     async fn delete_note(&self, Parameters(args): Parameters<Delete>) -> CallToolResult {
         self.with_vault(move |store| {
-            let id = note_id(&args.path)?;
+            let id = existing_id(store, &args.path)?;
             let entry = store
                 .trash_note_if(&id, |current| {
                     revision(&id, current) == args.expected_revision

@@ -327,6 +327,15 @@ impl Store {
             .is_some_and(|path| path.exists())
     }
 
+    /// Return the stored spelling of an existing note's vault-relative id.
+    pub fn canonical_note_id(&self, name: &str) -> Result<String> {
+        let path = self.note_file_path(name)?.canonicalize()?;
+        if !path.is_file() || path.extension().is_none_or(|ext| ext != "md") {
+            bail!("Expected a Markdown note");
+        }
+        relative_note_id(&self.root.canonicalize()?, &path)
+    }
+
     /// Returns the on-disk path for `name` (relative note id).
     pub fn path_for(&self, name: &str) -> PathBuf {
         self.note_file_path(name)

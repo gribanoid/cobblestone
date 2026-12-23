@@ -97,6 +97,13 @@ fn note_id(path: &str) -> Result<String> {
     Ok(id)
 }
 
+fn existing_id(store: &Store, path: &str) -> Result<String> {
+    let id = store
+        .canonical_note_id(&note_id(path)?)
+        .context("Note not found or inaccessible")?;
+    note_id(&format!("{id}.md"))
+}
+
 const CONFLICT: &str = "Revision conflict. Read the note again and reconcile any changes";
 
 fn revision(id: &str, content: &str) -> String {

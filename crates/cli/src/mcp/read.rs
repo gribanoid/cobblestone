@@ -42,7 +42,7 @@ fn links_page(mut links: Vec<LinkedNote>, page: &Page) -> Result<Value> {
 }
 
 fn read_markdown(store: &Store, args: Read) -> Result<Value> {
-    let id = note_id(&args.path)?;
+    let id = existing_id(store, &args.path)?;
     let start = args.start_line.unwrap_or(1);
     let limit = args.limit.unwrap_or(100);
     ensure!(start > 0, "Line numbers start at 1");
@@ -130,7 +130,7 @@ impl Notes {
     )]
     async fn get_note_links(&self, Parameters(args): Parameters<Links>) -> CallToolResult {
         self.with_vault(move |store| {
-            let id = note_id(&args.path)?;
+            let id = existing_id(store, &args.path)?;
             let graph = store
                 .note_graph(&id)
                 .context("Cannot read links for this note")?;

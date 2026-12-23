@@ -549,3 +549,43 @@ fn excerpts_preserve_line_endings_and_track_the_whole_note_revision() {
     assert_eq!(empty["total_lines"], 0);
     assert_eq!(empty.get("next_line"), Some(&Value::Null));
 }
+
+#[test]
+fn aliases_on_case_insensitive_volumes_preserve_the_real_path_and_backlinks() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::with_root(dir.path().to_owned()).unwrap();
+    store.create("Work/Plan", "Draft").unwrap();
+    store.create("Index", "[[Work/Plan]]").unwrap();
+    let mut cb = Server::with_trash(dir.path());
+    let path = "Work/Plan.md";
+    let alias = "work/plan.md";
+    if !dir.path().join(alias).exists() {
+        assert!(cb.call("read_note", json!({"path":alias})).is_err());
+        return;
+    }
+    let note = cb.call("read_note", json!({"path":alias})).unwrap();
+    assert_eq!(note["path"], path);
+    assert_eq!(note["revision"], cb.revision(path));
+    let graph = cb.call("get_note_links", json!({"path":alias})).unwrap();
+    assert_eq!(graph["backlinks"]["notes"][0]["path"], "Index.md");
+    let change = json!({"path":alias,"expected_revision":note["revision"],"content":"!"});
+    let saved = cb.call("append_note", change).unwrap();
+    assert_eq!(saved["path"], path);
+    let deleted = cb.delete(alias);
+    assert_eq!(deleted["path"], path);
+    cb.call("restore_note", json!({"trash_id":deleted["trash_id"]}))
+        .unwrap();
+    assert_eq!(store.read("Work/Plan").unwrap(), "Draft!");
+    assert!(
+        store
+            .list_notes()
+            .unwrap()
+            .iter()
+            .any(|note| note.name == "Work/Plan")
+    );
+    let created = cb
+        .call("create_note", json!({"path":"work/New.md","content":"New"}))
+        .unwrap();
+    assert_eq!(created["path"], "Work/New.md");
+    assert_eq!(created["revision"], cb.revision("Work/New"));
+}
