@@ -153,17 +153,6 @@ jobs:
           sha256sum cobblestone-macos-aarch64.dmg cobblestone-linux-x86_64.tar.gz \
             cobblestone-windows-x86_64.zip > SHA256SUMS
 
-      # Replace the old Tauri release only when the new Dioxus packages are ready.
-      - name: Remove the legacy v0.1.0 release
-        if: github.repository == 'gribanoid/cobblestone' && github.ref_name == 'v0.1.0'
-        shell: bash
-        run: |
-          legacy=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.id == 351804335 and .tag_name == "v0.1.0") | .id')
-          if [[ "$legacy" == 351804335 ]]; then
-            gh api --method DELETE "repos/$GH_REPO/releases/$legacy"
-          fi
-
       - name: Publish Cobblestone
         shell: bash
         run: |
