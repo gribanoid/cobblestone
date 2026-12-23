@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+mod change;
 mod read;
 mod trash;
 mod write;
@@ -28,6 +29,9 @@ pub struct Options {
     /// Enable creation and revision-checked edits of Markdown notes
     #[arg(long)]
     allow_write: bool,
+    /// Enable previewed note renames and moves (requires --allow-write)
+    #[arg(long, requires = "allow_write")]
+    allow_move: bool,
     /// Enable Trash and note restoration (requires --allow-write)
     #[arg(long, requires = "allow_write")]
     allow_delete: bool,
@@ -39,9 +43,12 @@ pub async fn run(options: Options) -> Result<()> {
         .canonicalize()
         .context("Cannot open the selected vault")?;
     ensure!(root.is_dir(), "The vault must be an existing directory");
-    let mut tool_router = Notes::read_tools();
+    let mut tool_router = Notes::read_tools() + Notes::preview_tools();
     if options.allow_write {
         tool_router += Notes::write_tools();
+        if options.allow_move {
+            tool_router += Notes::move_tools();
+        }
         if options.allow_delete {
             tool_router += Notes::trash_tools();
         }
@@ -85,7 +92,10 @@ impl Notes {
 }
 
 fn note_id(path: &str) -> Result<String> {
-    let stem = path.strip_suffix(".md").unwrap_or(path);
+    visible_id(path.strip_suffix(".md").unwrap_or(path))
+}
+
+fn visible_id(stem: &str) -> Result<String> {
     let id = resolve_note_id(stem)?;
     ensure!(
         id == stem
@@ -101,7 +111,7 @@ fn existing_id(store: &Store, path: &str) -> Result<String> {
     let id = store
         .canonical_note_id(&note_id(path)?)
         .context("Note not found or inaccessible")?;
-    note_id(&format!("{id}.md"))
+    visible_id(&id)
 }
 
 const CONFLICT: &str = "Revision conflict. Read the note again and reconcile any changes";

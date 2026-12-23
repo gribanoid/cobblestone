@@ -143,7 +143,13 @@ fn read_only_tools_can_find_and_read_but_cannot_write() {
     let mut cb = Server::start(vault.path(), false);
     assert_eq!(
         cb.tools(),
-        ["get_note_links", "list_notes", "read_note", "search_notes"]
+        [
+            "get_note_links",
+            "list_notes",
+            "preview_note_change",
+            "read_note",
+            "search_notes"
+        ]
     );
     let list = cb.call("list_notes", json!({})).unwrap();
     assert_eq!(list["notes"][0]["title"], "План");
@@ -223,6 +229,7 @@ fn writes_are_scoped_and_preserve_existing_and_concurrently_edited_notes() {
             "get_note_links",
             "list_notes",
             "patch_note",
+            "preview_note_change",
             "read_note",
             "search_notes",
             "update_note"
@@ -588,4 +595,161 @@ fn aliases_on_case_insensitive_volumes_preserve_the_real_path_and_backlinks() {
         .unwrap();
     assert_eq!(created["path"], "Work/New.md");
     assert_eq!(created["revision"], cb.revision("Work/New"));
+}
+
+#[test]
+fn preview_is_read_only_and_applying_requires_explicit_move_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path();
+    fs::write(vault.join("Plan.md"), "Draft").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cb"))
+        .args(["mcp", "--vault"])
+        .arg(vault)
+        .arg("--allow-move")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--allow-write"));
+
+    for flags in [
+        &[][..],
+        &["--allow-write"],
+        &["--allow-write", "--allow-delete"],
+    ] {
+        let mut cb = Server::with_flags(vault, flags);
+        assert!(!cb.tools().iter().any(|name| name == "apply_note_change"));
+        let mut args = json!({"path":"Plan.md","folder":"Archive/2026"});
+        let preview = cb.call("preview_note_change", args.clone()).unwrap();
+        assert_eq!(preview["path"], "Plan.md");
+        assert_eq!(preview["new_path"], "Archive/2026/Plan.md");
+        assert_eq!(preview["updates"], json!([]));
+        args["expected_revision"] = preview["revision"].clone();
+        args["update_links"] = json!(false);
+        assert!(cb.call("apply_note_change", args).is_err());
+    }
+    assert_eq!(fs::read_to_string(vault.join("Plan.md")).unwrap(), "Draft");
+    assert!(!vault.join("Archive").exists());
+}
+
+#[test]
+fn rename_rejects_stale_or_forged_plans_and_rewrites_reviewed_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::with_root(dir.path().to_owned()).unwrap();
+    store
+        .create("Работа/План", "# План\n\n## Сроки\nСегодня")
+        .unwrap();
+    let link = "[[Работа/План.md#Сроки|дата]]";
+    store.create("Index", link).unwrap();
+    let mut cb = Server::with_flags(dir.path(), &["--allow-write", "--allow-move"]);
+    assert!(!cb.tools().iter().any(|name| name == "delete_note"));
+    let request = json!({"path":"Работа/План.md","title":"Проект"});
+    let preview = cb.call("preview_note_change", request.clone()).unwrap();
+    let rewritten = "[[Работа/Проект.md#Сроки|дата]]";
+    assert_eq!(
+        preview["updates"],
+        json!([{
+            "path":"Index.md", "edits":[{"before":link, "after":rewritten, "count":1}]
+        }])
+    );
+    let mut args = request.clone();
+    args["expected_revision"] = preview["revision"].clone();
+    assert!(cb.call("apply_note_change", args.clone()).is_err());
+    args["update_links"] = json!(true);
+    for (field, value) in [
+        ("expected_revision", json!(cb.revision("Работа/План.md"))),
+        ("title", json!("Другой")),
+        ("updates", json!([])),
+    ] {
+        let mut invalid = args.clone();
+        invalid[field] = value;
+        assert!(cb.call("apply_note_change", invalid).is_err(), "{field}");
+    }
+    let external = format!("New text\r\n{link}");
+    store.write("Index", &external).unwrap();
+    assert!(cb.call("apply_note_change", args.clone()).is_err());
+    assert_eq!(store.read("Index").unwrap(), external);
+    assert!(store.exists("Работа/План"));
+    assert!(!store.exists("Работа/Проект"));
+    args["expected_revision"] =
+        cb.call("preview_note_change", request).unwrap()["revision"].clone();
+    let applied = cb.call("apply_note_change", args).unwrap();
+    assert_eq!(applied["path"], "Работа/Проект.md");
+    assert_eq!(applied["revision"], cb.revision("Работа/Проект.md"));
+    assert!(!store.exists("Работа/План"));
+    assert_eq!(
+        store.read("Работа/Проект").unwrap(),
+        "# Проект\n\n## Сроки\nСегодня"
+    );
+    assert_eq!(
+        store.read("Index").unwrap(),
+        format!("New text\r\n{rewritten}")
+    );
+}
+
+#[test]
+fn moving_to_root_can_leave_links_untouched_and_rejects_invalid_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::with_root(dir.path().join("vault")).unwrap();
+    store.create("Work/Plan", "Original").unwrap();
+    store.create("Index", "[[Work/Plan]]").unwrap();
+    store.create(".hidden/Plan", "Secret").unwrap();
+    let mut cb = Server::with_flags(&store.root, &["--allow-write", "--allow-move"]);
+    for invalid in [
+        json!({"path":"Work/Plan"}),
+        json!({"path":"Work/Plan","title":"New","folder":"Archive"}),
+        json!({"path":"Work/Plan","title":"Folder/New"}),
+        json!({"path":"Work/Plan","title":".private"}),
+        json!({"path":"Work/Plan","folder":".hidden"}),
+        json!({"path":"Work/Plan","folder":"../escape"}),
+        json!({"path":"Work/Plan","folder":"/outside"}),
+        json!({"path":"Work/Plan","folder":"a\\b"}),
+        json!({"path":".hidden/Plan","folder":""}),
+    ] {
+        assert!(
+            cb.call("preview_note_change", invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.path(), store.root.join("linked")).unwrap();
+        assert!(
+            cb.call(
+                "preview_note_change",
+                json!({"path":"Work/Plan","folder":"linked"})
+            )
+            .is_err()
+        );
+    }
+    let mut args = json!({"path":"Work/Plan.md","folder":""});
+    let preview = cb.call("preview_note_change", args.clone()).unwrap();
+    assert_eq!(preview["new_path"], "Plan.md");
+    assert_eq!(preview["updates"][0]["path"], "Index.md");
+    args["expected_revision"] = preview["revision"].clone();
+    args["update_links"] = json!(false);
+    let moved = cb.call("apply_note_change", args).unwrap();
+    assert_eq!(moved["path"], "Plan.md");
+    assert_eq!(moved["revision"], cb.revision("Plan.md"));
+    assert_eq!(store.read("Plan").unwrap(), "Original");
+    assert_eq!(store.read("Index").unwrap(), "[[Work/Plan]]");
+    assert_eq!(store.read(".hidden/Plan").unwrap(), "Secret");
+}
+
+#[cfg(unix)]
+#[test]
+fn plan_excludes_updates_to_paths_inaccessible_to_the_client() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("Plan.md"), "# Plan").unwrap();
+    fs::write(dir.path().join("private:note.md"), "[[Plan]]").unwrap();
+    let mut cb = Server::with_flags(dir.path(), &["--allow-write", "--allow-move"]);
+    let mut args = json!({"path":"Plan.md","title":"New"});
+    assert!(cb.call("preview_note_change", args.clone()).is_err());
+    args["expected_revision"] = json!("invalid");
+    args["update_links"] = json!(true);
+    assert!(cb.call("apply_note_change", args).is_err());
+    assert_eq!(
+        fs::read_to_string(dir.path().join("private:note.md")).unwrap(),
+        "[[Plan]]"
+    );
+    assert!(dir.path().join("Plan.md").exists());
 }
