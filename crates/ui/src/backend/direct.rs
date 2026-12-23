@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use cobblestone_core::{ProjectsConfig, Store, attachment_mime_type};
+use cobblestone_markdown::{NoteChange, NoteChangePreview};
 use cobblestone_plugin_host::{SharedPluginHost, bootstrap_builtins_shared};
 use cobblestone_plugin_omnisearch::search_snippet;
 
@@ -42,6 +43,24 @@ impl DirectStore {
         let current = self.store.lock().map_err(|e| e.to_string())?;
         let store = current.lock().map_err(|e| e.to_string())?;
         f(&store)
+    }
+
+    async fn with_store_background<R: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Store) -> Result<R, String> + Send + 'static,
+    ) -> Result<R, String> {
+        let current = self.store.lock().map_err(|e| e.to_string())?.clone();
+        let run = move || {
+            let store = current.lock().map_err(|e| e.to_string())?;
+            operation(&store)
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => runtime
+                .spawn_blocking(run)
+                .await
+                .map_err(|e| e.to_string())?,
+            Err(_) => run(),
+        }
     }
 }
 
@@ -107,6 +126,35 @@ impl VaultBackend for DirectStore {
 
     async fn create_folder(&self, path: &str) -> Result<(), String> {
         self.with_store(|s| s.create_folder(path).map_err(|e| e.to_string()))
+    }
+
+    async fn preview_note_change(
+        &self,
+        from: &str,
+        change: &NoteChange,
+    ) -> Result<NoteChangePreview, String> {
+        let from = from.to_owned();
+        let change = change.clone();
+        self.with_store_background(move |store| {
+            store
+                .preview_note_change(&from, &change)
+                .map_err(|e| e.to_string())
+        })
+        .await
+    }
+
+    async fn apply_note_change(
+        &self,
+        preview: &NoteChangePreview,
+        update_links: bool,
+    ) -> Result<String, String> {
+        let preview = preview.clone();
+        self.with_store_background(move |store| {
+            store
+                .apply_note_change(&preview, update_links)
+                .map_err(|e| e.to_string())
+        })
+        .await
     }
 
     async fn move_note(&self, slug: &str, folder: Option<&str>) -> Result<String, String> {
@@ -302,6 +350,33 @@ fn base64_encode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod project_tests {
     use super::*;
+
+    #[test]
+    fn move_can_leave_links_unchanged_without_a_tokio_runtime() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::with_root(root.path().to_owned()).unwrap();
+        store.create("Drafts/Plan", "Original").unwrap();
+        store.create("Index", "[[Drafts/Plan]]").unwrap();
+        let backend = DirectStore::new(store);
+        futures::executor::block_on(async {
+            let change = NoteChange::Move {
+                folder: Some("Archive".into()),
+            };
+            let preview = backend
+                .preview_note_change("Drafts/Plan", &change)
+                .await
+                .unwrap();
+            assert_eq!(preview.updates.len(), 1);
+            assert_eq!(preview.updates[0].slug, "Index");
+            let slug = backend.apply_note_change(&preview, false).await.unwrap();
+            assert_eq!(slug, "Archive/Plan");
+            assert_eq!(backend.get_note(&slug).await.unwrap().content, "Original");
+            assert_eq!(
+                backend.get_note("Index").await.unwrap().content,
+                "[[Drafts/Plan]]"
+            );
+        });
+    }
 
     #[test]
     fn search_previews_keep_the_matching_line_without_changing_note_content() {

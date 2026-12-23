@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 use async_trait::async_trait;
+use cobblestone_markdown::{NoteChange, NoteChangePreview};
 use gloo_net::http::Request;
 use serde::Deserialize;
 
@@ -144,6 +145,33 @@ impl VaultBackend for HttpApi {
             Some(serde_json::json!({ "path": path })),
         )
         .await
+    }
+
+    async fn preview_note_change(
+        &self,
+        from: &str,
+        change: &NoteChange,
+    ) -> Result<NoteChangePreview, String> {
+        api_json(
+            "POST",
+            "/api/note-changes/preview",
+            Some(serde_json::json!({ "from": from, "change": change })),
+        )
+        .await
+    }
+
+    async fn apply_note_change(
+        &self,
+        preview: &NoteChangePreview,
+        update_links: bool,
+    ) -> Result<String, String> {
+        let resp: SlugResp = api_json(
+            "POST",
+            "/api/note-changes/apply",
+            Some(serde_json::json!({ "preview": preview, "update_links": update_links })),
+        )
+        .await?;
+        Ok(resp.slug)
     }
 
     async fn move_note(&self, slug: &str, folder: Option<&str>) -> Result<String, String> {

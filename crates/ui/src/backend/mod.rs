@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use cobblestone_markdown::{NoteChange, NoteChangePreview};
 
 use crate::models::{NoteContent, NoteGraph, NoteInfo, TrashEntry, VaultNode};
 
@@ -38,6 +39,16 @@ pub trait VaultBackend: Send + Sync {
         content: &str,
     ) -> Result<String, String>;
     async fn create_folder(&self, path: &str) -> Result<(), String>;
+    async fn preview_note_change(
+        &self,
+        from: &str,
+        change: &NoteChange,
+    ) -> Result<NoteChangePreview, String>;
+    async fn apply_note_change(
+        &self,
+        preview: &NoteChangePreview,
+        update_links: bool,
+    ) -> Result<String, String>;
     async fn move_note(&self, slug: &str, folder: Option<&str>) -> Result<String, String>;
     async fn move_folder(&self, path: &str, dest_parent: Option<&str>) -> Result<String, String>;
     async fn delete_note(&self, slug: &str) -> Result<(), String>;

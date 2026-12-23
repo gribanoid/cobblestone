@@ -11,7 +11,7 @@ use axum::{
     response::IntoResponse,
     routing::{delete, get, post, put},
 };
-use cobblestone_core::{Note, Store, attachment_mime_type};
+use cobblestone_core::{Note, NoteChange, NoteChangePreview, Store, attachment_mime_type};
 use cobblestone_plugin_omnisearch::search_snippet;
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
@@ -54,6 +54,8 @@ fn api_router() -> Router<AppState> {
         .route("/notes/{slug}", post(api_update))
         .route("/notes/{slug}", delete(api_delete))
         .route("/notes/{slug}/graph", get(api_graph))
+        .route("/note-changes/preview", post(api_preview_note_change))
+        .route("/note-changes/apply", post(api_apply_note_change))
         .route("/tree", get(api_tree))
         .route("/folders", post(api_create_folder))
         .route("/folders/move", post(api_move_folder))
@@ -235,6 +237,52 @@ async fn api_create_folder(
         Ok(_) => StatusCode::OK.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewNoteChange {
+    from: String,
+    change: NoteChange,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApplyNoteChange {
+    preview: NoteChangePreview,
+    update_links: bool,
+}
+
+async fn run_note_change<T: Send + 'static>(
+    error_status: StatusCode,
+    operation: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<Json<T>, (StatusCode, String)> {
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map(Json)
+        .map_err(|e| (error_status, e.to_string()))
+}
+
+async fn api_preview_note_change(
+    State(store): State<AppState>,
+    Json(body): Json<PreviewNoteChange>,
+) -> impl IntoResponse {
+    run_note_change(StatusCode::BAD_REQUEST, move || {
+        store.preview_note_change(&body.from, &body.change)
+    })
+    .await
+}
+
+async fn api_apply_note_change(
+    State(store): State<AppState>,
+    Json(body): Json<ApplyNoteChange>,
+) -> impl IntoResponse {
+    run_note_change(StatusCode::CONFLICT, move || {
+        let slug = store.apply_note_change(&body.preview, body.update_links)?;
+        Ok(serde_json::json!({ "slug": slug }))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -469,7 +517,74 @@ fn title_from_content(content: &str, fallback: &str) -> String {
 mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
+    use serde_json::{Value, json};
     use tower::ServiceExt;
+
+    async fn post_change(app: &Router, action: &str, body: Value, expected: StatusCode) -> Value {
+        let request = Request::post(format!("/note-changes/{action}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap();
+        assert_eq!(status, expected, "{}", String::from_utf8_lossy(&body));
+        if status.is_success() {
+            serde_json::from_slice(&body).unwrap()
+        } else {
+            Value::Null
+        }
+    }
+
+    #[tokio::test]
+    async fn http_preview_is_read_only_and_apply_rejects_stale_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::with_root(dir.path().to_owned()).unwrap());
+        store.create("Work/Plan", "# Plan\n\n## Даты").unwrap();
+        store.create("Index", "[[Work/Plan#Даты|Сроки]]").unwrap();
+        let app = api_router().with_state(store.clone());
+        let request = json!({"from":"Work/Plan","change":{"kind":"rename","title":"Roadmap"}});
+        let preview = post_change(&app, "preview", request.clone(), StatusCode::OK).await;
+        assert_eq!(preview["to"], "Work/Roadmap");
+        assert_eq!(preview["updates"][0]["slug"], "Index");
+        assert_eq!(
+            preview["updates"][0]["edits"][0]["after"],
+            "[[Work/Roadmap#Даты|Сроки]]"
+        );
+        assert_eq!(store.read("Index").unwrap(), "[[Work/Plan#Даты|Сроки]]");
+        assert!(!store.exists("Work/Roadmap"));
+
+        let external = "[[Work/Plan.md#Даты|Проверить]]";
+        store.write("Index", external).unwrap();
+        post_change(
+            &app,
+            "apply",
+            json!({"preview":preview,"update_links":true}),
+            StatusCode::CONFLICT,
+        )
+        .await;
+        assert!(store.exists("Work/Plan"));
+        assert!(!store.exists("Work/Roadmap"));
+        assert_eq!(store.read("Index").unwrap(), external);
+
+        let fresh = post_change(&app, "preview", request, StatusCode::OK).await;
+        let result = post_change(
+            &app,
+            "apply",
+            json!({"preview":fresh,"update_links":true}),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(result["slug"], "Work/Roadmap");
+        assert!(!store.exists("Work/Plan"));
+        assert!(store.exists("Work/Roadmap"));
+        assert_eq!(
+            store.read("Index").unwrap(),
+            "[[Work/Roadmap.md#Даты|Проверить]]"
+        );
+    }
 
     #[tokio::test]
     async fn search_preview_contains_the_actual_match_beyond_the_note_intro() {
