@@ -6,6 +6,7 @@ mod trash;
 pub use projects::{ProjectEntry, ProjectsConfig, resolve_vault_root};
 pub use trash::{TrashEntry, TrashKind};
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -509,49 +510,46 @@ impl Store {
 
     /// Outgoing wikilinks and backlinks for a note (for graph / info panels).
     pub fn note_graph(&self, slug: &str) -> Result<NoteGraph> {
-        let id = resolve_note_id(slug)?;
-        let notes = self.list_notes()?;
-        let current = self.read(&id)?;
-
-        let outgoing_titles = extract_wikilinks(&current);
-        let outgoing = notes
-            .iter()
-            .filter(|note| {
-                outgoing_titles.iter().any(|link| {
-                    link.eq_ignore_ascii_case(&note.title) || link.eq_ignore_ascii_case(&note.name)
-                })
-            })
-            .map(|note| LinkedNote {
-                slug: note.name.clone(),
-                title: note.title.clone(),
-            })
-            .collect();
-
-        let current_title = notes
-            .iter()
-            .find(|note| note.name == id)
-            .map(|note| note.title.clone())
-            .unwrap_or_else(|| id.clone());
-        let current_markers = [format!("[[{current_title}]]"), format!("[[{id}]]")];
-
-        let backlinks = notes
-            .iter()
-            .filter(|note| note.name != id)
-            .filter_map(|note| {
-                let content = self.read(&note.name).ok()?;
-                let has_backlink = current_markers
-                    .iter()
-                    .any(|marker| content.to_lowercase().contains(&marker.to_lowercase()));
-                has_backlink.then(|| LinkedNote {
-                    slug: note.name.clone(),
-                    title: note.title.clone(),
-                })
-            })
-            .collect();
-
+        let current_path = self.note_file_path(slug)?;
+        let (current, body) = Note::from_path_with_content(&self.root, &current_path)?;
+        let targets: HashSet<_> = graph_targets(&body).collect();
+        let current_id = current.name.to_lowercase();
+        let current_title = current.title.to_lowercase();
+        let mut paths = Vec::new();
+        collect_md_paths_recursive(&self.root, &mut paths)?;
+        let mut outgoing = Vec::new();
+        let mut backlinks = Vec::new();
+        for path in paths {
+            let (note, links_back) = if path == current_path {
+                (current.clone(), false)
+            } else {
+                let Ok((note, text)) = Note::from_path_with_content(&self.root, &path) else {
+                    continue;
+                };
+                let links_back = graph_targets(&text)
+                    .any(|target| target == current_id || target == current_title);
+                (note, links_back)
+            };
+            let links_out = targets.contains(&note.name.to_lowercase())
+                || targets.contains(&note.title.to_lowercase());
+            let linked = LinkedNote {
+                slug: note.name,
+                title: note.title,
+            };
+            if links_out {
+                outgoing.push((note.modified_raw, linked.clone()));
+            }
+            if links_back {
+                backlinks.push((note.modified_raw, linked));
+            }
+        }
+        let newest_first = |mut links: Vec<(u64, LinkedNote)>| {
+            links.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
+            links.into_iter().map(|(_, note)| note).collect()
+        };
         Ok(NoteGraph {
-            outgoing,
-            backlinks,
+            outgoing: newest_first(outgoing),
+            backlinks: newest_first(backlinks),
         })
     }
 }
@@ -559,6 +557,26 @@ impl Store {
 // ---------------------------------------------------------------------------
 // Note graph (wikilinks)
 // ---------------------------------------------------------------------------
+
+fn graph_targets(content: &str) -> impl Iterator<Item = String> + '_ {
+    use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
+
+    let parser = content
+        .contains("[[")
+        .then(|| Parser::new_ext(content, Options::ENABLE_WIKILINKS));
+    parser.into_iter().flatten().filter_map(|event| {
+        let Event::Start(Tag::Link {
+            link_type: LinkType::WikiLink { .. },
+            dest_url,
+            ..
+        }) = event
+        else {
+            return None;
+        };
+        let target = dest_url.split(['#', '^']).next()?.trim();
+        (!target.is_empty()).then(|| target.to_lowercase())
+    })
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinkedNote {
@@ -1878,6 +1896,31 @@ mod tests {
     fn extract_wikilinks_dedupes() {
         let links = extract_wikilinks("See [[Foo]] and [[Foo]] again.");
         assert_eq!(links, vec!["Foo".to_string()]);
+    }
+
+    #[test]
+    fn graph_matches_aliases_and_fragments_but_skips_markdown_examples() {
+        let (_dir, store) = temp_store();
+        store
+            .write("work/plan", "# План\n\n[[Обзор#^intro|В начало]]")
+            .unwrap();
+        store
+            .write(
+                "index",
+                "# Обзор\n\n[[work/plan#Сроки|дедлайн]] и [[ПЛАН|план]]",
+            )
+            .unwrap();
+        store
+            .write(
+                "sample",
+                "# Пример\n\n`[[План]]`\n\n```\n[[work/plan]]\n```\n\n![[План]]",
+            )
+            .unwrap();
+        let graph = store.note_graph("work/plan").unwrap();
+        assert_eq!(graph.outgoing.len(), 1);
+        assert_eq!(graph.outgoing[0].slug, "index");
+        assert_eq!(graph.backlinks.len(), 1);
+        assert_eq!(graph.backlinks[0].slug, "index");
     }
 
     #[test]

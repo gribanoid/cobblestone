@@ -148,6 +148,8 @@ To rebuild the bundled CodeMirror asset after changing its source, run
 bundle directly.
 
 Wikilinks (`[[Note Title]]`) appear in the info panel and open matching notes from Reading view.
+Links such as `[[Plan#Dates|deadline]]` and `[[Plan#^task]]` count as links to
+`Plan`. The info panel skips image embeds and links inside code examples.
 
 | Shortcut | Action |
 |----------|--------|

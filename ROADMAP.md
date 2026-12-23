@@ -86,7 +86,7 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 **Next:**
 
 1. Incremental search index hooks (invalidate via watcher)
-2. Wikilink harden: `[[Note\|alias]]`, `#heading`, resolve by title
+2. Resolve heading and block destinations within linked notes
 3. Rewrite inbound links on rename/move
 4. Shared backup/restore API (lift from CLI)
 

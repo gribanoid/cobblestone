@@ -278,25 +278,25 @@ pub fn EditorArea() -> Element {
 }
 
 fn resolve_note_slug(notes: &[NoteInfo], target: &str) -> Option<String> {
-    let target = target.trim();
+    let target = target.trim().to_lowercase();
     if target.is_empty() {
         return None;
     }
+    let matches = |name: &str| {
+        if name.is_ascii() {
+            name.eq_ignore_ascii_case(&target)
+        } else {
+            name.to_lowercase() == target
+        }
+    };
     notes
         .iter()
-        .find(|note| note.slug.eq_ignore_ascii_case(target))
+        .find(|note| matches(&note.slug))
+        .or_else(|| notes.iter().find(|note| matches(&note.title)))
         .or_else(|| {
             notes
                 .iter()
-                .find(|note| note.title.eq_ignore_ascii_case(target))
-        })
-        .or_else(|| {
-            notes.iter().find(|note| {
-                note.slug
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|leaf| leaf.eq_ignore_ascii_case(target))
-            })
+                .find(|note| note.slug.rsplit('/').next().is_some_and(matches))
         })
         .map(|note| note.slug.clone())
 }

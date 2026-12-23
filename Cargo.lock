@@ -686,6 +686,7 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "filetime",
+ "pulldown-cmark",
  "rustix 1.1.6",
  "serde",
  "tempfile",
