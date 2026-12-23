@@ -260,7 +260,7 @@ pub fn App() -> Element {
                     id: "workspace-panel", role: "tabpanel",
                     aria_labelledby: "workspace-tab-{ctx.tabs.read().active_id()}",
                     if let Some(TabFile::Attachment(path)) = ctx.tabs.read().active_file() {
-                        AttachmentView { key: "{path}", path: path.clone() }
+                        AttachmentView { key: "{path}:{ctx.attachment_revision}", path: path.clone() }
                     } else {
                         EditorArea {}
                     }

@@ -34,6 +34,8 @@ pub struct AppCtx {
     pub disk_change: Signal<Option<DiskChange>>,
     pub project_path: Signal<Option<String>>,
     #[cfg(feature = "desktop")]
+    pub(crate) vault_watch: Signal<Option<crate::vault_watch::VaultWatch>>,
+    #[cfg(feature = "desktop")]
     pub(crate) recovery_session: Signal<Option<std::sync::Arc<crate::recovery::Session>>>,
     pub graph: Signal<Option<NoteGraph>>,
     pub is_dirty: Signal<bool>,
@@ -88,6 +90,8 @@ impl AppCtx {
             saved_content: use_signal(String::new),
             disk_change: use_signal(|| None),
             project_path: use_signal(|| None),
+            #[cfg(feature = "desktop")]
+            vault_watch: use_signal(|| None),
             #[cfg(feature = "desktop")]
             recovery_session: use_signal(|| None),
             graph: use_signal(|| None),

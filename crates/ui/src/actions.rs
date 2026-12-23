@@ -27,7 +27,15 @@ pub(crate) async fn load_project(mut ctx: AppCtx, backend: SharedBackend) {
     let path = backend.vault_path().await.ok();
     ctx.project_path.set(path.clone());
     #[cfg(feature = "desktop")]
-    crate::recovery::begin(ctx);
+    {
+        let watch = path.as_deref().and_then(|root| {
+            crate::vault_watch::VaultWatch::start(root.as_ref())
+                .map_err(|error| ctx.show_error(format!("Could not watch vault: {error}")))
+                .ok()
+        });
+        ctx.vault_watch.set(watch);
+        crate::recovery::begin(ctx);
+    }
     let history = RecentNotes::load(path).await;
     ctx.recent_notes.set(history);
     reload_tree(ctx, backend.clone()).await;
@@ -297,36 +305,65 @@ pub(crate) fn apply_disk_note(mut ctx: AppCtx, note: NoteContent) {
 /// Check only the active document, without scanning or reindexing the vault
 /// when its contents have stayed the same.
 #[cfg(feature = "desktop")]
-pub async fn check_external_note(mut ctx: AppCtx, backend: SharedBackend) {
-    if *ctx.modal.peek() != ModalState::None {
-        return;
+pub async fn check_external_note(ctx: AppCtx, backend: SharedBackend) {
+    if *ctx.modal.peek() == ModalState::None && reconcile_open_note(ctx, &backend).await {
+        refresh_vault_views(ctx, backend, None).await;
     }
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) async fn refresh_vault(
+    ctx: AppCtx,
+    backend: SharedBackend,
+    host: Option<cobblestone_plugin_host::SharedPluginHost>,
+) {
+    reconcile_open_note(ctx, &backend).await;
+    refresh_vault_views(ctx, backend, host).await;
+}
+
+#[cfg(feature = "desktop")]
+async fn refresh_vault_views(
+    ctx: AppCtx,
+    backend: SharedBackend,
+    host: Option<cobblestone_plugin_host::SharedPluginHost>,
+) {
+    reload_tree(ctx, backend.clone()).await;
+    if *ctx.sidebar_search.peek() && !ctx.search_query.peek().trim().is_empty() {
+        run_search(ctx, backend.clone(), host).await;
+    }
+    let active = ctx.active_slug.peek().clone();
+    if let Some(slug) = active {
+        refresh_graph(ctx, backend, &slug).await;
+    }
+}
+
+#[cfg(feature = "desktop")]
+async fn reconcile_open_note(mut ctx: AppCtx, backend: &SharedBackend) -> bool {
     let Some(slug) = ctx.active_slug.peek().clone() else {
-        return;
+        return false;
     };
     let Ok(note) = backend.get_note_if_exists(&slug).await else {
-        return;
+        return false;
     };
     if note
         .as_ref()
         .is_some_and(|note| note.content == *ctx.saved_content.peek())
     {
         set_disk_change(ctx, None);
-        return;
+        return false;
     }
     if *ctx.is_dirty.peek() {
         set_disk_change(ctx, Some(disk_change(note)));
-        return;
+        return false;
     }
     if let Some(note) = note {
         apply_disk_note(ctx, note);
-        refresh_graph(ctx, backend.clone(), &slug).await;
         ctx.show_notice("Reloaded changes from disk");
     } else {
         clear_editor(ctx);
         ctx.show_notice("The open note was moved or deleted on disk");
     }
-    reload_tree(ctx, backend).await;
+    true
 }
 
 pub async fn resolve_disk_change(mut ctx: AppCtx, backend: SharedBackend, keep_draft: bool) {
@@ -1480,6 +1517,94 @@ mod tests {
                     backend.get_note("Note").await.unwrap().content,
                     "# Note\n\nExternal edit"
                 );
+            });
+        });
+    }
+
+    #[test]
+    fn vault_refresh_tracks_files_and_search_without_an_open_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        let (backend, host) = DirectStore::shared_with_plugins(store).unwrap();
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                ctx.sidebar_search.set(true);
+                ctx.search_query.set("cobalt".into());
+                let folder = dir.path().join("Projects");
+                std::fs::create_dir(&folder).unwrap();
+                std::fs::write(folder.join("Plan.md"), "# Plan\n\ncobalt").unwrap();
+                std::fs::write(folder.join("map.png"), b"map").unwrap();
+                refresh_vault(ctx, backend.clone(), Some(host.clone())).await;
+                assert!(ctx.active_slug.peek().is_none());
+                assert!(contains_attachment(&ctx.tree.peek(), "Projects/map.png"));
+                assert!(matches!(
+                    ctx.search_results.peek().as_deref(),
+                    Some([SearchHit::Note(note)]) if note.slug == "Projects/Plan"
+                ));
+
+                let map = TabFile::Attachment("Projects/map.png".into());
+                navigate_tabs(ctx, backend.clone(), |tabs| tabs.open(map.clone(), false)).await;
+                std::fs::rename(folder.join("Plan.md"), dir.path().join("Moved.md")).unwrap();
+                std::fs::remove_file(folder.join("map.png")).unwrap();
+                refresh_vault(ctx, backend.clone(), Some(host.clone())).await;
+                assert!(ctx.tabs.peek().active_file().is_none());
+                assert_eq!(ctx.notes.peek()[0].slug, "Moved");
+                assert!(matches!(
+                    ctx.search_results.peek().as_deref(),
+                    Some([SearchHit::Note(note)]) if note.slug == "Moved"
+                ));
+
+                std::fs::remove_file(dir.path().join("Moved.md")).unwrap();
+                refresh_vault(ctx, backend, Some(host)).await;
+                assert!(ctx.notes.peek().is_empty());
+                assert!(matches!(ctx.search_results.peek().as_deref(), Some([])));
+            });
+        });
+    }
+
+    #[test]
+    fn vault_refresh_updates_backlinks_and_preserves_a_missing_dirty_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("Note", "# Note\n\nOriginal").unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                open_note(ctx, backend.clone(), "Note".into()).await;
+                let revision = *ctx.editor_revision.peek();
+                std::fs::write(dir.path().join("Other.md"), "[[Note]]").unwrap();
+                refresh_vault(ctx, backend.clone(), None).await;
+                assert_eq!(*ctx.editor_revision.peek(), revision);
+                assert_eq!(ctx.graph.peek().as_ref().unwrap().backlinks[0].slug, "Other");
+
+                ctx.active_content.set("Keep me".into());
+                ctx.is_dirty.set(true);
+                std::fs::remove_file(dir.path().join("Note.md")).unwrap();
+                refresh_vault(ctx, backend.clone(), None).await;
+                assert_eq!(*ctx.disk_change.peek(), Some(DiskChange::Missing));
+                assert!(matches!(ctx.tabs.peek().active_file(), Some(TabFile::Note(slug)) if slug == "Note"));
+                assert_eq!(&*ctx.active_content.peek(), "Keep me");
+                assert!(*ctx.is_dirty.peek());
+                assert_eq!(ctx.notes.peek().len(), 1);
+                assert_eq!(ctx.notes.peek()[0].slug, "Other");
+                assert!(!dir.path().join("Note.md").exists());
+
+                std::fs::write(dir.path().join("Note.md"), "# Note\n\nOriginal").unwrap();
+                refresh_vault(ctx, backend.clone(), None).await;
+                assert!(ctx.disk_change.peek().is_none());
+                assert_eq!(&*ctx.active_content.peek(), "Keep me");
+                assert!(flush_save(ctx, backend.clone()).await);
+                std::fs::remove_file(dir.path().join("Note.md")).unwrap();
+                refresh_vault(ctx, backend, None).await;
+                assert!(ctx.active_slug.peek().is_none());
+                assert!(ctx.tabs.peek().active_file().is_none());
+                assert!(ctx.graph.peek().is_none());
             });
         });
     }

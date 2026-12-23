@@ -86,16 +86,24 @@ pub fn spawn_ops(ctx: AppCtx, backend: SharedBackend) -> Ops {
         #[cfg(feature = "desktop")]
         let host = host.clone();
         async move {
+            #[cfg(feature = "desktop")]
+            let mut ticks = {
+                let mut timer = tokio::time::interval(std::time::Duration::from_millis(250));
+                timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                timer
+            };
+            #[cfg(feature = "desktop")]
+            let mut last_check = std::time::Instant::now();
             loop {
                 #[cfg(feature = "desktop")]
                 let op = {
                     use futures::future::{Either, select};
-                    let tick = tokio::time::sleep(std::time::Duration::from_secs(2));
+                    let tick = ticks.tick();
                     futures::pin_mut!(tick);
-                    match select(rx.next(), tick).await {
-                        Either::Left((op, _)) => op,
-                        Either::Right(_) => {
-                            crate::actions::check_external_note(ctx, backend.clone()).await;
+                    match select(tick, rx.next()).await {
+                        Either::Right((op, _)) => op,
+                        Either::Left(_) => {
+                            check_for_changes(ctx, &backend, &host, &mut last_check).await;
                             continue;
                         }
                     }
@@ -114,6 +122,34 @@ pub fn spawn_ops(ctx: AppCtx, backend: SharedBackend) -> Ops {
             }
         }
     })
+}
+
+#[cfg(feature = "desktop")]
+async fn check_for_changes(
+    mut ctx: AppCtx,
+    backend: &SharedBackend,
+    host: &Option<SharedPluginHost>,
+    last_check: &mut std::time::Instant,
+) {
+    if *ctx.modal.peek() != crate::state::ModalState::None {
+        return;
+    }
+    let change = ctx
+        .vault_watch
+        .peek()
+        .as_ref()
+        .and_then(|watch| watch.take_changes());
+    if let Some(change) = change {
+        if change == crate::vault_watch::Change::Vault {
+            *ctx.attachment_revision.write() += 1;
+        }
+        crate::actions::refresh_vault(ctx, backend.clone(), host.clone()).await;
+    } else if last_check.elapsed() >= std::time::Duration::from_secs(2) {
+        crate::actions::check_external_note(ctx, backend.clone()).await;
+    } else {
+        return;
+    }
+    *last_check = std::time::Instant::now();
 }
 
 async fn dispatch(
@@ -182,5 +218,49 @@ async fn dispatch(
         AppOp::ConfirmPluginPrompt { command, value } => {
             confirm_plugin_prompt(ctx, backend, host, command, value).await
         }
+    }
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+    use super::*;
+    use crate::backend::DirectStore;
+    use crate::state::ModalState;
+    use cobblestone_core::Store;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn watcher_delivers_external_changes_after_a_dialog_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.create_folder("Work").unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(|| {
+            AppCtx::provide();
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                load_project(ctx, backend.clone()).await;
+                assert!(ctx.vault_watch.peek().is_some(), "{:?}", ctx.error.peek());
+                ctx.modal.set(ModalState::Settings);
+                std::fs::write(dir.path().join("Work/Plan.md"), "# Plan").unwrap();
+                let mut last_check = Instant::now();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while ctx.notes.peek().is_empty() {
+                    assert!(Instant::now() < deadline, "file change was not delivered");
+                    std::thread::sleep(Duration::from_millis(50));
+                    check_for_changes(ctx, &backend, &None, &mut last_check).await;
+                    assert!(ctx.notes.peek().is_empty());
+                    ctx.modal.set(ModalState::None);
+                    check_for_changes(ctx, &backend, &None, &mut last_check).await;
+                    ctx.modal.set(ModalState::Settings);
+                }
+                assert_eq!(ctx.notes.peek()[0].slug, "Work/Plan");
+            });
+        });
     }
 }

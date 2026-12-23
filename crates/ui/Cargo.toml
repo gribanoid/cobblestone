@@ -28,6 +28,7 @@ desktop  = [
     "dep:cobblestone-plugin-quick-capture",
     "dep:cobblestone-plugin-tasks",
     "dep:tokio",
+    "dep:notify",
     "dep:arboard",
     "dep:tempfile",
     "dep:rfd",
@@ -52,6 +53,7 @@ cobblestone-plugin-tasks = { path = "../plugins/tasks", optional = true }
 gloo-net = { version = "0.6", optional = true, features = ["http", "json"] }
 gloo-timers = { version = "0.3", optional = true, features = ["futures"] }
 tokio = { version = "1", optional = true, features = ["time", "rt"] }
+notify = { version = "9.0.1", optional = true }
 arboard = { version = "3", optional = true }
 tempfile = { version = "3", optional = true }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"], optional = true }

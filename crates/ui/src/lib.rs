@@ -25,6 +25,8 @@ pub mod state;
 pub mod theme;
 pub mod timeutil;
 pub mod util;
+#[cfg(feature = "desktop")]
+mod vault_watch;
 pub mod workspace_tabs;
 
 pub use app::App;
