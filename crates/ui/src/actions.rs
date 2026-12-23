@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use cobblestone_markdown::NoteChange;
 use dioxus::prelude::*;
 
 #[cfg(feature = "desktop")]
@@ -200,34 +201,29 @@ pub async fn flush_save(mut ctx: AppCtx, backend: SharedBackend) -> bool {
         return false;
     }
 
-    let mut slug = slug_at_start.clone();
     if persisted != title {
-        let renamed_baseline = renamed_saved_content(&ctx.saved_content.peek(), &title);
-        match backend.rename_note(&slug_at_start, &title).await {
-            Ok(new_slug) => {
-                if ctx.active_slug.peek().as_deref() == Some(slug_at_start.as_str()) {
-                    ctx.active_slug.set(Some(new_slug.clone()));
-                    ctx.persisted_title.set(title.clone());
-                    if *ctx.active_title.peek() == draft_title {
-                        ctx.active_title.set(title.clone());
-                    }
-                    ctx.saved_content.set(renamed_baseline);
-                    #[cfg(feature = "desktop")]
-                    crate::recovery::persist(ctx);
-                }
-                remap_tabs_and_history(ctx, &slug_at_start, &new_slug, false).await;
-                slug = new_slug;
-                if !check_saved_content(ctx, backend.clone(), &slug).await {
-                    return false;
-                }
-            }
-            Err(e) => {
-                ctx.show_error(e);
+        if strip_leading_heading(&ctx.saved_content.peek()) != content {
+            let body = content_with_title(&content, &persisted);
+            if let Err(error) = backend.save_note(&slug_at_start, &body).await {
+                ctx.show_error(error);
                 return false;
             }
+            ctx.saved_content.set(body);
         }
+        if *ctx.dirty_gen.peek() != revision {
+            return false;
+        }
+        return change_note(
+            ctx,
+            backend,
+            slug_at_start,
+            NoteChange::Rename { title },
+            true,
+        )
+        .await;
     }
 
+    let slug = slug_at_start;
     let file_content = content_with_title(&content, &title);
     match backend.save_note(&slug, &file_content).await {
         Ok(()) => {
@@ -938,33 +934,14 @@ pub async fn confirm_rename(mut ctx: AppCtx, backend: SharedBackend, value: Stri
     match kind {
         RenameKind::Note { slug } => {
             let slug = note_after_save(ctx, active_before.as_deref(), slug);
-            if ctx.active_slug.peek().as_deref() == Some(slug.as_str())
-                && !check_saved_content(ctx, backend.clone(), &slug).await
-            {
-                return;
-            }
-            let draft_title = ctx.active_title.peek().clone();
-            let renamed_baseline = renamed_saved_content(&ctx.saved_content.peek(), &name);
-            match backend.rename_note(&slug, &name).await {
-                Ok(new_slug) => {
-                    remap_tabs_and_history(ctx, &slug, &new_slug, false).await;
-                    if ctx.active_slug.peek().as_deref() == Some(slug.as_str()) {
-                        ctx.active_slug.set(Some(new_slug.clone()));
-                        if *ctx.active_title.peek() == draft_title {
-                            ctx.active_title.set(name.clone());
-                        }
-                        ctx.persisted_title.set(name);
-                        ctx.saved_content.set(renamed_baseline);
-                        #[cfg(feature = "desktop")]
-                        if *ctx.is_dirty.peek() {
-                            crate::recovery::persist(ctx);
-                        }
-                        check_saved_content(ctx, backend.clone(), &new_slug).await;
-                    }
-                    reload_tree(ctx, backend).await;
-                }
-                Err(e) => ctx.show_error(e),
-            }
+            change_note(
+                ctx,
+                backend,
+                slug,
+                NoteChange::Rename { title: name },
+                false,
+            )
+            .await;
         }
         RenameKind::Folder { path } => match backend.rename_folder(&path, &name).await {
             Ok(new_path) => {
@@ -1073,7 +1050,7 @@ pub async fn restore_trash(
 }
 
 pub async fn move_note_to_folder(
-    mut ctx: AppCtx,
+    ctx: AppCtx,
     backend: SharedBackend,
     slug: String,
     folder: Option<String>,
@@ -1086,19 +1063,111 @@ pub async fn move_note_to_folder(
         return;
     }
     let move_slug = note_after_save(ctx, active_before.as_deref(), slug);
-    match backend.move_note(&move_slug, folder.as_deref()).await {
-        Ok(new_slug) => {
-            remap_tabs_and_history(ctx, &move_slug, &new_slug, false).await;
-            if let Some(f) = &folder {
-                ctx.expanded.write().insert(f.clone());
-            }
-            if ctx.active_slug.peek().as_deref() == Some(move_slug.as_str()) {
-                ctx.active_slug.set(Some(new_slug));
-            }
-            reload_tree(ctx, backend).await;
+    change_note(ctx, backend, move_slug, NoteChange::Move { folder }, false).await;
+}
+
+async fn change_note(
+    mut ctx: AppCtx,
+    backend: SharedBackend,
+    slug: String,
+    change: NoteChange,
+    inline: bool,
+) -> bool {
+    let generation = *ctx.dirty_gen.peek();
+    let active = ctx.active_slug.peek().clone();
+    let source_open = active.as_ref() == Some(&slug);
+    let preview = match backend.preview_note_change(&slug, &change).await {
+        Ok(preview) => preview,
+        Err(error) => {
+            ctx.show_error(error);
+            return false;
         }
-        Err(e) => ctx.show_error(e),
+    };
+    if generation != *ctx.dirty_gen.peek() {
+        return false;
     }
+    let Some(update_links) = ctx.review_links(&preview).await else {
+        if inline && generation == *ctx.dirty_gen.peek() {
+            ctx.active_title.set(ctx.persisted_title.peek().clone());
+            ctx.is_dirty.set(false);
+            #[cfg(feature = "desktop")]
+            crate::recovery::clear(ctx);
+        }
+        return false;
+    };
+    let rewrite_open = update_links
+        && preview
+            .updates
+            .iter()
+            .any(|entry| Some(&entry.slug) == active.as_ref());
+    if let Some(current) = &active
+        && (source_open || rewrite_open)
+        && !check_saved_content(ctx, backend.clone(), current).await
+    {
+        return false;
+    }
+    if generation != *ctx.dirty_gen.peek() {
+        ctx.show_notice("The draft changed. Review the change again.");
+        return false;
+    }
+    let new_slug = match backend.apply_note_change(&preview, update_links).await {
+        Ok(slug) => slug,
+        Err(error) => {
+            ctx.show_error(error);
+            return false;
+        }
+    };
+    if source_open {
+        ctx.active_slug.set(Some(new_slug.clone()));
+        if let NoteChange::Rename { title } = &change {
+            let baseline = renamed_saved_content(&ctx.saved_content.peek(), title);
+            ctx.saved_content.set(baseline);
+            ctx.persisted_title.set(title.clone());
+            if generation == *ctx.dirty_gen.peek() {
+                ctx.active_title.set(title.clone());
+            }
+        }
+        #[cfg(feature = "desktop")]
+        if *ctx.is_dirty.peek() {
+            crate::recovery::persist(ctx);
+        }
+    }
+    if let NoteChange::Move {
+        folder: Some(folder),
+    } = &change
+    {
+        expand_folder_path(&mut ctx.expanded.write(), folder);
+    }
+    remap_tabs_and_history(ctx, &slug, &new_slug, false).await;
+    let current = ctx.active_slug.peek().clone();
+    if let Some(current) = &current
+        && (source_open || rewrite_open)
+    {
+        if rewrite_open && generation == *ctx.dirty_gen.peek() {
+            match backend.get_note(current).await {
+                Ok(note) if generation == *ctx.dirty_gen.peek() => apply_disk_note(ctx, note),
+                Ok(note) => set_disk_change(ctx, Some(DiskChange::Modified(note))),
+                Err(error) => {
+                    ctx.show_error(error);
+                    set_disk_change(ctx, Some(DiskChange::Missing));
+                }
+            }
+        } else if check_saved_content(ctx, backend.clone(), current).await
+            && inline
+            && generation == *ctx.dirty_gen.peek()
+        {
+            ctx.is_dirty.set(false);
+        }
+        #[cfg(feature = "desktop")]
+        if !*ctx.is_dirty.peek() {
+            crate::recovery::clear(ctx);
+        }
+    }
+    reload_tree(ctx, backend.clone()).await;
+    if let Some(current) = current {
+        refresh_graph(ctx, backend, &current).await;
+    }
+    !*ctx.is_dirty.peek() && ctx.disk_change.peek().is_none()
 }
 
 // Saving a title edit can rename the active note before a queued operation runs.
@@ -1250,16 +1319,17 @@ pub async fn attach_image(mut ctx: AppCtx, backend: SharedBackend, request: Imag
     }
 }
 
-/// Mark dirty and schedule a generation-guarded autosave (~0.8s).
-pub fn mark_dirty(mut ctx: AppCtx, ops: Ops) {
+pub(crate) fn record_edit(mut ctx: AppCtx) -> u64 {
     ctx.is_dirty.set(true);
     #[cfg(feature = "desktop")]
     crate::recovery::persist(ctx);
-    let seq = {
-        let mut g = ctx.dirty_gen.write();
-        *g += 1;
-        *g
-    };
+    let mut generation = ctx.dirty_gen.write();
+    *generation += 1;
+    *generation
+}
+
+pub fn mark_dirty(ctx: AppCtx, ops: Ops) {
+    let seq = record_edit(ctx);
     spawn(async move {
         delay_ms(800).await;
         if *ctx.dirty_gen.peek() == seq && *ctx.is_dirty.peek() {
@@ -1734,6 +1804,102 @@ mod tests {
                 assert!(dir.path().join("External.md").exists());
             });
         });
+    }
+
+    #[test]
+    fn cancelling_an_inline_rename_keeps_body_edits_and_retry_updates_self_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store.write("Plan", "# Plan\n\n[[Plan]]").unwrap();
+        store.write("Index", "# Index\n\n[[Plan|start]]").unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(state_root);
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                load_project(ctx, backend.clone()).await;
+                open_note(ctx, backend.clone(), "Plan".into()).await;
+                ctx.active_content.set("Edited [[Plan]]".into());
+                ctx.active_title.set("Draft".into());
+                record_edit(ctx);
+                let save = flush_save(ctx, backend.clone());
+                futures::pin_mut!(save);
+                assert!(futures::poll!(&mut save).is_pending());
+                assert!(matches!(&*ctx.modal.peek(), ModalState::LinkReview(_)));
+                ctx.dismiss_overlays();
+                assert!(!save.await);
+                assert_eq!(&*ctx.active_title.peek(), "Plan");
+                assert_eq!(&*ctx.active_content.peek(), "Edited [[Plan]]");
+                assert_eq!(
+                    backend.get_note("Plan").await.unwrap().content,
+                    "# Plan\n\nEdited [[Plan]]"
+                );
+                assert!(!*ctx.is_dirty.peek());
+
+                ctx.active_title.set("Draft".into());
+                record_edit(ctx);
+                let retry = flush_save(ctx, backend.clone());
+                futures::pin_mut!(retry);
+                assert!(futures::poll!(&mut retry).is_pending());
+                ctx.finish_link_review(Some(true));
+                assert!(retry.await);
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("Draft"));
+                assert_eq!(&*ctx.active_content.peek(), "Edited [[Draft]]");
+                assert_eq!(
+                    ctx.tabs.peek().active_file(),
+                    Some(&TabFile::Note("Draft".into()))
+                );
+                assert_eq!(
+                    backend.get_note("Index").await.unwrap().content,
+                    "# Index\n\n[[Draft|start]]"
+                );
+                assert_eq!(
+                    &*ctx.saved_content.peek(),
+                    &backend.get_note("Draft").await.unwrap().content
+                );
+                assert!(!*ctx.is_dirty.peek());
+            });
+        });
+    }
+
+    #[test]
+    fn moving_a_linked_note_refreshes_the_open_backlink_only_when_requested() {
+        for update_links in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::with_root(dir.path().to_owned()).unwrap();
+            store.write("Work/Plan", "# Plan").unwrap();
+            store.write("Index", "# Index\n\n[[Work/Plan]]").unwrap();
+            let backend: SharedBackend = Arc::new(DirectStore::new(store));
+            let mut dom = VirtualDom::new(state_root);
+            dom.rebuild_in_place();
+            dom.in_scope(ScopeId::APP, || {
+                let mut ctx = consume_context::<AppCtx>();
+                futures::executor::block_on(async {
+                    load_project(ctx, backend.clone()).await;
+                    open_note(ctx, backend.clone(), "Index".into()).await;
+                    let moving =
+                        move_note_to_folder(ctx, backend.clone(), "Work/Plan".into(), None);
+                    futures::pin_mut!(moving);
+                    assert!(futures::poll!(&mut moving).is_pending());
+                    ctx.finish_link_review(Some(update_links));
+                    moving.await;
+                    let expected = if update_links {
+                        "[[Plan]]"
+                    } else {
+                        "[[Work/Plan]]"
+                    };
+                    assert_eq!(&*ctx.active_content.peek(), expected);
+                    assert_eq!(
+                        &*ctx.saved_content.peek(),
+                        &backend.get_note("Index").await.unwrap().content
+                    );
+                    assert!(ctx.disk_change.peek().is_none());
+                    assert!(!*ctx.is_dirty.peek());
+                    assert_eq!(backend.get_note("Plan").await.unwrap().content, "# Plan");
+                });
+            });
+        }
     }
 
     #[test]

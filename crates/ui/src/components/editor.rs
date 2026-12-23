@@ -10,7 +10,6 @@ use dioxus::prelude::*;
 use crate::actions::{mark_dirty, toggle_theme};
 use crate::backend::SharedBackend;
 use crate::components::codemirror::{CodeMirrorEditor, use_codemirror};
-use crate::components::commands::BuiltinCommand;
 use crate::components::md_editor::MarkdownEditor;
 use crate::components::workspace::NewTab;
 use crate::icons::{IconBookOpen, IconPanelRight, IconPencil, IconSunMoon};
@@ -93,12 +92,7 @@ pub fn EditorArea() -> Element {
     });
 
     if active.read().is_none() {
-        return rsx! {
-            NewTab {
-                on_new_note: move |_| BuiltinCommand::NewNote.run(ctx, ops),
-                on_open_file: move |_| ctx.modal.set(ModalState::FileSwitcher),
-            }
-        };
+        return rsx! { NewTab {} };
     }
 
     let mode = *editor_mode.read();
@@ -165,6 +159,7 @@ pub fn EditorArea() -> Element {
             div { class: "toolbar",
                 input {
                     id: "note-title",
+                    aria_label: "Note title",
                     class: "note-title-input",
                     r#type: "text",
                     placeholder: "Note title",
@@ -173,7 +168,26 @@ pub fn EditorArea() -> Element {
                     readonly: !mode.is_editing(),
                     oninput: move |e| {
                         title.set(e.value());
-                        mark_dirty(ctx, ops);
+                        crate::actions::record_edit(ctx);
+                    },
+                    onblur: move |_| {
+                        if *is_dirty.peek() && !matches!(&*ctx.modal.peek(), ModalState::LinkReview(_)) {
+                            ops.send(AppOp::Save);
+                        }
+                    },
+                    onkeydown: move |event| {
+                        if event.is_composing() { return; }
+                        match event.key() {
+                            Key::Enter => {
+                                event.prevent_default();
+                                ops.send(AppOp::Save);
+                            }
+                            Key::Escape => {
+                                title.set(ctx.persisted_title.peek().clone());
+                                ops.send(AppOp::Save);
+                            }
+                            _ => {}
+                        }
                     },
                 }
                 div { class: "toolbar-actions",

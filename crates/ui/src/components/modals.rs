@@ -16,6 +16,7 @@ pub fn Modals() -> Element {
         ModalState::NewNote { folder, title } => rsx! { NewNoteModal { folder, title } },
         ModalState::NewFolder { parent, name } => rsx! { NewFolderModal { parent, name } },
         ModalState::Rename { kind, value } => rsx! { RenameModal { kind, value } },
+        ModalState::LinkReview(review) => rsx! { LinkReviewModal { review } },
         ModalState::Delete { title, message, .. } => rsx! { DeleteModal { title, message } },
         ModalState::Projects => rsx! { ProjectsModal {} },
         ModalState::Trash => rsx! { TrashModal {} },
@@ -432,6 +433,86 @@ fn RenameModal(kind: RenameKind, value: String) -> Element {
                             ops.send(AppOp::ConfirmRename(draft.peek().clone()));
                         },
                         "Rename"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn LinkReviewModal(review: crate::state::LinkReview) -> Element {
+    let mut ctx = use_context::<AppCtx>();
+    let plan = &review.preview;
+    let count: usize = plan
+        .updates
+        .iter()
+        .flat_map(|note| &note.edits)
+        .map(|edit| edit.count)
+        .sum();
+    let label = if count == 1 {
+        "Update 1 link".to_owned()
+    } else {
+        format!("Update {count} links")
+    };
+    let verb = match plan.change {
+        cobblestone_markdown::NoteChange::Rename { .. } => "Rename",
+        cobblestone_markdown::NoteChange::Move { .. } => "Move",
+    };
+    let invalid = plan.to.contains(['#', '^', '|', '[', ']']);
+    rsx! {
+        div {
+            class: "modal-backdrop",
+            onclick: move |_| ctx.finish_link_review(None),
+            div {
+                class: "modal link-review", role: "dialog", aria_modal: "true",
+                aria_labelledby: "link-review-title",
+                onclick: move |event| event.stop_propagation(),
+                h3 { id: "link-review-title", "Update links to this note?" }
+                div { class: "link-review-path",
+                    span { "{plan.from}.md" }
+                    span { aria_hidden: "true", "→" }
+                    strong { "{plan.to}.md" }
+                }
+                if invalid {
+                    p { "The new name contains a link delimiter. Choose another name or keep the existing links." }
+                } else {
+                    div { class: "link-review-list", tabindex: "0",
+                        for note in &plan.updates {
+                            section { key: "{note.slug}",
+                                div { class: "link-review-name", "{note.slug}.md" }
+                                for edit in &note.edits {
+                                    div { class: "link-review-change",
+                                        code { "{edit.before}" }
+                                        span { aria_hidden: "true", "→" }
+                                        code { "{edit.after}" }
+                                        if edit.count > 1 {
+                                            small { "×{edit.count}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                div { class: "modal-actions",
+                    button {
+                        class: "tb-btn", r#type: "button",
+                        onmounted: move |e| async move {
+                            if invalid { let _ = e.data().set_focus(true).await; }
+                        },
+                        onclick: move |_| ctx.finish_link_review(None), "Cancel"
+                    }
+                    button {
+                        class: "tb-btn", r#type: "button",
+                        onclick: move |_| ctx.finish_link_review(Some(false)), "{verb} only"
+                    }
+                    if !invalid {
+                        button {
+                            class: "tb-btn primary", r#type: "button",
+                            onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
+                            onclick: move |_| ctx.finish_link_review(Some(true)), "{label}"
+                        }
                     }
                 }
             }

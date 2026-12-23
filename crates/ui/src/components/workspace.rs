@@ -116,21 +116,58 @@ fn FileTab(tab: WorkspaceTab, title: String, selected: bool) -> Element {
 }
 
 #[component]
-pub(crate) fn NewTab(on_new_note: EventHandler<()>, on_open_file: EventHandler<()>) -> Element {
+pub(crate) fn NewTab() -> Element {
+    let ctx = use_context::<AppCtx>();
+    let ops = use_context::<Ops>();
+    let notes = ctx.notes.read();
+    let history = ctx.recent_notes.read();
+    let recent: Vec<_> = history
+        .slugs()
+        .filter_map(|slug| notes.iter().find(|note| note.slug == slug))
+        .take(3)
+        .collect();
     rsx! {
         section { class: "workspace-empty", aria_label: "New tab",
-            div { class: "workspace-empty-actions",
-                button {
-                    r#type: "button", onclick: move |_| on_new_note.call(()),
-                    IconSquarePen {}
-                    span { "New note" }
-                    if let Some(keys) = BuiltinCommand::NewNote.shortcut() { kbd { "{keys}" } }
+            div { class: "workspace-start",
+                div { class: "workspace-empty-actions",
+                    for command in [BuiltinCommand::NewNote, BuiltinCommand::OpenFile, BuiltinCommand::CommandPalette] {
+                        button {
+                            r#type: "button", onclick: move |_| command.run(ctx, ops),
+                            match command {
+                                BuiltinCommand::NewNote => rsx! { IconSquarePen {} },
+                                BuiltinCommand::OpenFile => rsx! { IconSearch {} },
+                                _ => rsx! {
+                                    svg {
+                                        view_box: "0 0 24 24", fill: "none", stroke: "currentColor",
+                                        stroke_width: "1.75", stroke_linecap: "round", stroke_linejoin: "round", "aria-hidden": "true",
+                                        rect { x: "3", y: "4", width: "18", height: "16", rx: "3" }
+                                        path { d: "m7 9 3 3-3 3m6 0h4" }
+                                    }
+                                },
+                            }
+                            span { "{command.title()}" }
+                            if let Some(keys) = command.shortcut() { kbd { "{keys}" } }
+                        }
+                    }
                 }
-                button {
-                    r#type: "button", onclick: move |_| on_open_file.call(()),
-                    IconSearch {}
-                    span { "Go to file" }
-                    if let Some(keys) = BuiltinCommand::OpenFile.shortcut() { kbd { "{keys}" } }
+                if !recent.is_empty() {
+                    nav { class: "workspace-recent", aria_label: "Recent notes",
+                        h3 { "Recent notes" }
+                        for note in recent {
+                            button {
+                                key: "{note.slug}", r#type: "button", title: "{note.slug}.md",
+                                onclick: {
+                                    let slug = note.slug.clone();
+                                    move |_| ops.send(AppOp::OpenNote(slug.clone()))
+                                },
+                                IconFile {}
+                                span { "{note.title}" }
+                                if let Some((folder, _)) = note.slug.rsplit_once('/') {
+                                    small { "{folder}" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

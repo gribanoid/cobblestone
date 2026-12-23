@@ -225,6 +225,7 @@ pub fn App() -> Element {
         set_document_theme(theme.read().as_str());
     });
 
+    let reviewing = matches!(&*ctx.modal.read(), crate::state::ModalState::LinkReview(_));
     rsx! {
         document::Stylesheet { href: CSS }
         document::Title { "Cobblestone" }
@@ -234,7 +235,7 @@ pub fn App() -> Element {
             "data-editor-revision": "{ctx.editor_revision}",
             "data-project-revision": "{ctx.project_revision}",
             "data-dirty": "{ctx.is_dirty}",
-            tabindex: "0",
+            tabindex: if reviewing { "-1" } else { "0" },
             onkeydown: move |e| {
                 if e.is_composing() { return; }
                 if e.data().key() == Key::Escape {
@@ -250,20 +251,22 @@ pub fn App() -> Element {
                     command.run(ctx, ops);
                 }
             },
-            Sidebar {}
-            main { class: "content",
-                TabStrip {}
-                div {
-                    id: "workspace-panel", role: "tabpanel",
-                    aria_labelledby: "workspace-tab-{ctx.tabs.read().active_id()}",
-                    if let Some(TabFile::Attachment(path)) = ctx.tabs.read().active_file() {
-                        AttachmentView { key: "{path}:{ctx.attachment_revision}", path: path.clone() }
-                    } else {
-                        EditorArea {}
+            div { display: "contents", "inert": reviewing.then_some(""),
+                Sidebar {}
+                main { class: "content",
+                    TabStrip {}
+                    div {
+                        id: "workspace-panel", role: "tabpanel",
+                        aria_labelledby: "workspace-tab-{ctx.tabs.read().active_id()}",
+                        if let Some(TabFile::Attachment(path)) = ctx.tabs.read().active_file() {
+                            AttachmentView { key: "{path}:{ctx.attachment_revision}", path: path.clone() }
+                        } else {
+                            EditorArea {}
+                        }
                     }
                 }
+                if ctx.active_slug.read().is_some() { RightPanel {} }
             }
-            if ctx.active_slug.read().is_some() { RightPanel {} }
             Modals {}
             ContextMenu {}
             DragPreview {}

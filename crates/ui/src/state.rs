@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
+use cobblestone_markdown::NoteChangePreview;
 use dioxus::prelude::*;
+use futures::channel::oneshot;
 
 use crate::models::{NoteContent, NoteGraph, NoteInfo, SearchHit, VaultNode};
 use crate::recent::RecentNotes;
@@ -149,12 +153,49 @@ impl AppCtx {
     }
 
     pub fn dismiss_overlays(&mut self) {
+        self.finish_link_review(None);
         if *self.modal.peek() != ModalState::None {
             self.modal.set(ModalState::None);
         }
         if self.context_menu.peek().is_some() {
             self.context_menu.set(None);
         }
+    }
+
+    pub(crate) async fn review_links(mut self, preview: &NoteChangePreview) -> Option<bool> {
+        if preview.updates.is_empty() {
+            return Some(false);
+        }
+        let (send, receive) = oneshot::channel();
+        self.modal.set(ModalState::LinkReview(LinkReview {
+            preview: Rc::new(preview.clone()),
+            reply: Rc::new(RefCell::new(Some(send))),
+        }));
+        receive.await.ok()
+    }
+
+    pub(crate) fn finish_link_review(&mut self, choice: Option<bool>) {
+        let ModalState::LinkReview(review) = self.modal.peek().clone() else {
+            return;
+        };
+        self.modal.set(ModalState::None);
+        if let Some(reply) = review.reply.borrow_mut().take()
+            && let Some(update_links) = choice
+        {
+            let _ = reply.send(update_links);
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct LinkReview {
+    pub(crate) preview: Rc<NoteChangePreview>,
+    reply: Rc<RefCell<Option<oneshot::Sender<bool>>>>,
+}
+
+impl PartialEq for LinkReview {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.reply, &other.reply)
     }
 }
 
@@ -289,6 +330,7 @@ pub enum ModalState {
         kind: RenameKind,
         value: String,
     },
+    LinkReview(LinkReview),
     Delete {
         kind: DeleteKind,
         title: String,
