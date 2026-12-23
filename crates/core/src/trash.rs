@@ -34,6 +34,19 @@ impl Store {
         self.trash_path(&format!("{}.md", resolve_note_id(name)?), TrashKind::Note)
     }
 
+    /// Check the current Markdown immediately before moving the note. A rejected
+    /// revision returns `None`. Independent writers are not locked.
+    pub fn trash_note_if(
+        &self,
+        name: &str,
+        is_current: impl FnOnce(&str) -> bool,
+    ) -> Result<Option<TrashEntry>> {
+        let id = resolve_note_id(name)?;
+        self.trash_path_if(&format!("{id}.md"), TrashKind::Note, || {
+            Ok(is_current(&self.read(&id)?))
+        })
+    }
+
     pub fn trash_folder(&self, path: &str) -> Result<TrashEntry> {
         self.trash_path(path, TrashKind::Folder)
     }
@@ -43,6 +56,16 @@ impl Store {
     }
 
     fn trash_path(&self, relative: &str, kind: TrashKind) -> Result<TrashEntry> {
+        self.trash_path_if(relative, kind, || Ok(true))?
+            .context("Move to trash was declined")
+    }
+
+    fn trash_path_if(
+        &self,
+        relative: &str,
+        kind: TrashKind,
+        allowed: impl FnOnce() -> Result<bool>,
+    ) -> Result<Option<TrashEntry>> {
         validate_original_path(relative, kind)?;
         let source = self.checked_path(relative)?;
         validate_payload(&source, kind)?;
@@ -65,6 +88,9 @@ impl Store {
         };
         let manifest = directory.path().join("entry.toml");
         atomic_write(&manifest, toml::to_string(&entry)?.as_bytes(), false)?;
+        if !allowed()? {
+            return Ok(None);
+        }
 
         // Keep the directory before moving data into it: dropping a temporary
         // directory after an error must never delete a successfully moved item.
@@ -76,7 +102,7 @@ impl Store {
                 format!("Cannot move '{relative}' to trash; the original was left in place")
             });
         }
-        Ok(entry)
+        Ok(Some(entry))
     }
 
     /// Return complete entries, newest first. An interrupted operation without
@@ -128,9 +154,22 @@ impl Store {
     /// Restore an item to its original path. A later file or folder at that
     /// path is never replaced, even if it appears during the restore.
     pub fn restore_trash(&self, id: &str) -> Result<TrashEntry> {
+        self.restore_trash_if(id, |_| true)
+    }
+
+    /// Validate the stored entry against a caller's policy before creating any
+    /// destination directories or moving the item.
+    pub fn restore_trash_if(
+        &self,
+        id: &str,
+        allowed: impl FnOnce(&TrashEntry) -> bool,
+    ) -> Result<TrashEntry> {
         let (entry, directory) = self
             .read_trash_entry(id)?
             .context("Trash entry no longer exists")?;
+        if !allowed(&entry) {
+            bail!("Restoring this trash entry is not allowed");
+        }
         let destination = self.checked_path(&entry.original_path)?;
         if destination.symlink_metadata().is_ok() {
             bail!(
@@ -261,6 +300,72 @@ mod tests {
         let (_directory, store) = store();
         assert!(store.list_trash().unwrap().is_empty());
         assert!(!store.root.join(".cobblestone").exists());
+    }
+
+    #[test]
+    fn conditional_trash_preserves_conflicting_notes_and_discards_staged_entries() {
+        let (_directory, store) = store();
+        let name = "Работа/План";
+        let text = "# План\r\nСохранённая правка";
+        store.create(name, text).unwrap();
+        assert!(
+            store
+                .trash_note_if(name, |old| old == "draft")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(store.read(name).unwrap(), text);
+        assert_eq!(
+            fs::read_dir(store.root.join(TRASH_ROOT)).unwrap().count(),
+            0
+        );
+
+        let entry = store
+            .trash_note_if(name, |old| old == text)
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.original_path, "Работа/План.md");
+        assert_eq!(fs::read_to_string(payload(&store, &entry)).unwrap(), text);
+        assert!(store.trash_note_if(name, |_| true).is_err());
+        assert_eq!(store.list_trash().unwrap(), vec![entry]);
+    }
+
+    #[test]
+    fn only_conditional_trash_requires_readable_markdown() {
+        let (_directory, store) = store();
+        let path = store.root.join("invalid.md");
+        fs::write(&path, [0xff]).unwrap();
+        assert!(store.trash_note_if("invalid", |_| true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), [0xff]);
+        assert_eq!(
+            fs::read_dir(store.root.join(TRASH_ROOT)).unwrap().count(),
+            0
+        );
+        let entry = store.trash_note("invalid").unwrap();
+        assert_eq!(fs::read(payload(&store, &entry)).unwrap(), [0xff]);
+    }
+
+    #[test]
+    fn rejected_restore_keeps_the_entry_and_leaves_the_destination_untouched() {
+        let (_directory, store) = store();
+        store.create("notes/plan", "saved").unwrap();
+        let entry = store.trash_note("notes/plan").unwrap();
+        let parent = store.root.join("notes");
+        fs::remove_dir(&parent).unwrap();
+        assert!(
+            store
+                .restore_trash_if(&entry.id, |item| item.kind == TrashKind::Folder)
+                .is_err()
+        );
+        assert!(!parent.exists());
+        assert_eq!(store.list_trash().unwrap(), vec![entry.clone()]);
+        assert_eq!(
+            store
+                .restore_trash_if(&entry.id, |item| item == &entry)
+                .unwrap(),
+            entry
+        );
+        assert_eq!(store.read("notes/plan").unwrap(), "saved");
     }
 
     #[test]
