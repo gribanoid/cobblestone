@@ -91,6 +91,26 @@ impl Store {
             .with_context(|| format!("Cannot create note '{name}'"))
     }
 
+    /// Stage a replacement and check the existing note just before publishing it.
+    /// Returns false on a version conflict. Independent writers are not locked.
+    pub fn replace_if(
+        &self,
+        name: &str,
+        content: &str,
+        is_current: impl FnOnce(&str) -> bool,
+    ) -> Result<bool> {
+        let path = self.note_file_path(name)?;
+        let file = stage_write(&path, content.as_bytes(), true)?;
+        let current = self.read(name)?;
+        if !is_current(&current) {
+            return Ok(false);
+        }
+        if current != content {
+            file.persist(path)?;
+        }
+        Ok(true)
+    }
+
     pub fn delete(&self, name: &str) -> Result<()> {
         let id = resolve_note_id(name)?;
         let path = self.note_file_path(&id)?;
@@ -465,6 +485,9 @@ impl Store {
                         "Symbolic links inside the vault are not supported: {}",
                         path.display()
                     );
+                }
+                Ok(metadata) if !metadata.is_file() && !metadata.is_dir() => {
+                    bail!("Unsupported vault entry: {}", path.display());
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -873,6 +896,16 @@ fn update_file_title(path: &Path, title: &str) -> Result<()> {
 }
 
 fn atomic_write(path: &Path, content: &[u8], overwrite: bool) -> Result<()> {
+    let file = stage_write(path, content, overwrite)?;
+    if overwrite {
+        file.persist(path)?;
+    } else {
+        file.persist_noclobber(path)?;
+    }
+    Ok(())
+}
+
+fn stage_write(path: &Path, content: &[u8], overwrite: bool) -> Result<tempfile::NamedTempFile> {
     let parent = path.parent().context("File has no parent directory")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     if overwrite {
@@ -889,12 +922,7 @@ fn atomic_write(path: &Path, content: &[u8], overwrite: bool) -> Result<()> {
     }
     file.write_all(content)?;
     file.as_file().sync_all()?;
-    if overwrite {
-        file.persist(path)?;
-    } else {
-        file.persist_noclobber(path)?;
-    }
-    Ok(())
+    Ok(file)
 }
 
 fn collect_md_paths_recursive(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
@@ -1228,6 +1256,27 @@ mod tests {
     }
 
     #[test]
+    fn conditional_edits_never_create_notes_and_discard_conflicting_writes() {
+        let (dir, store) = temp_store();
+        assert!(store.replace_if("Plan", "new", |_| true).is_err());
+        assert!(!store.exists("Plan"));
+        store.create("Plan", "draft").unwrap();
+        assert!(
+            !store
+                .replace_if("Plan", "new", |old| old == "previous")
+                .unwrap()
+        );
+        assert_eq!(store.read("Plan").unwrap(), "draft");
+        assert!(
+            store
+                .replace_if("Plan", "new", |old| old == "draft")
+                .unwrap()
+        );
+        assert_eq!(store.read("Plan").unwrap(), "new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn simultaneous_creates_do_not_overwrite_the_winner() {
         let (dir, _) = temp_store();
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
@@ -1281,6 +1330,20 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o440)).unwrap();
         assert!(store.write("note", "should fail").is_err());
         assert_eq!(store.read("note").unwrap(), "new content");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn special_files_cannot_be_opened_or_replaced_as_notes() {
+        let (_dir, store) = temp_store();
+        let pipe = std::process::Command::new("mkfifo")
+            .arg(store.root.join("pipe.md"))
+            .status()
+            .unwrap();
+        assert!(pipe.success());
+        assert!(store.note_file_path("pipe").is_err());
+        assert!(store.write("pipe", "new").is_err());
+        assert!(store.list_notes().unwrap().is_empty());
     }
 
     #[cfg(unix)]
