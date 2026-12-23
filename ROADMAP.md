@@ -86,7 +86,7 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 **Next:**
 
 1. Incremental search index hooks (invalidate via watcher)
-2. Rewrite inbound links on rename/move
+2. Extend reviewed inbound link updates from single notes to folder renames and moves
 3. Shared backup/restore API (lift from CLI)
 
 ### `cb` (CLI)
@@ -94,7 +94,8 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 **Shipped:** ls/new/show/edit/rm/search, TUI, web, backup/restore, plugin + project commands.
 
 The [local MCP server](README.md#local-mcp-server) supports note excerpts,
-link inspection, revision-checked edits and opt-in Trash access. Deleted
+link inspection, revision-checked edits, previewed note moves and renames,
+and opt-in Trash access. Deleted
 notes can be restored from the client or the graphical app.
 
 **Next:**
@@ -122,10 +123,10 @@ notes can be restored from the client or the graphical app.
 
 The shared UI includes the file tree, drag and drop, editor modes, command palette, projects and attachments. Open files appear in tabs. The magnifier opens vault search, and `⌘O` (macOS) or `Ctrl+O` (Windows and Linux) finds a file by name or path.
 
-**Next:**
+The sidebar remembers its width. New tabs offer quick actions and recent
+notes. The UI previews affected wikilinks before renaming or moving a note.
 
-1. Preview inbound link updates before renaming or moving a note
-2. Graph view and plugin availability in the web interface
+**Next:** Graph view and plugin availability in the web interface.
 
 ### `cobblestone-desktop`
 
@@ -174,8 +175,10 @@ Reading view now follows aliases, headings and block identifiers within or
 across notes. Backlinks highlight the first referencing passage. Search
 highlights matches in titles, paths and excerpts on desktop and web.
 
-1. Preview proposed updates to inbound links before applying a move or rename.
-2. Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
+Desktop, web and MCP now support reviewing link changes before moving or
+renaming a single note. Each plan is checked against the vault before writing.
+
+**Next:** Incremental search indexing. Reindex only files changed since the last scan, with project isolation.
 
 Release checks: workspace tests, desktop and WASM Clippy, JavaScript editor-bridge tests, and a temporary-vault smoke test covering save/reopen, project switching, images, Unicode editing, and backup/restore. Keep destructive checks away from a user's real vault.
 

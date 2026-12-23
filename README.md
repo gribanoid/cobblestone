@@ -113,8 +113,9 @@ Desktop and browser share the same **Dioxus** UI (`cobblestone-ui`). Desktop cal
 
 **Features:**
 
-- Open files in tabs. The **+** button opens a blank tab with **New note** and **Go to file**.
+- Open files in tabs. **+** opens **New note**, **Go to file**, **Command palette** and up to three recent notes from the current vault.
 - The folder button shows the file tree. The magnifier opens vault search with highlighted matches and excerpts.
+- Long note titles wrap onto a second line. Drag the sidebar divider or focus it and use the arrow keys. Double-click or press Enter to reset the saved width.
 - Folders — create, rename, move, delete (with confirmation)
 - Notes — create, rename, move, delete; drag-and-drop in the tree
 - Context menus (right-click on notes and folders)
@@ -158,6 +159,13 @@ Links resolve by vault-relative path, title, then filename. Use a full path such
 as `[[work/Plan.md#Dates]]` if multiple notes share a name. The info panel
 skips image embeds and code examples. Click a backlink to open its source in
 Reading view and highlight the first passage that references the current note.
+
+When renaming or moving a single note, review any wikilinks that would lose
+their target. You can update them, keep the old links or cancel the operation.
+In the title field, press Enter or leave the field to submit, or press Escape
+to restore the old title. Body edits are saved separately. Link updates keep
+aliases, headings and block references and skip ambiguous links, embeds and
+code. Moving an entire folder leaves its links unchanged.
 
 | Shortcut | Action |
 |----------|--------|
@@ -281,12 +289,13 @@ Choose the access level when starting the server. Existing clients with
 
 | Flags after `cb mcp --vault /path/to/Notes` | Access |
 |---|---|
-| None | List, search, read and inspect links |
+| None | List, search, read, inspect links and preview note changes |
 | `--allow-write` | Also create, replace, patch and append |
+| `--allow-write --allow-move` | Also rename or move individual notes and optionally update links to them |
 | `--allow-write --allow-delete` | Also move notes to the vault Trash, list deleted notes and restore them |
 
 For clients that accept an `mcpServers` configuration, replace both absolute paths.
-This example enables all three groups of tools.
+This example enables edits and Trash. Add `--allow-move` to enable renames and moves independently of Trash.
 
 ```json
 {
@@ -310,6 +319,8 @@ Use a separate folder to share a smaller set of notes.
 | `search_notes` | `query`, optional `offset`, `limit` | Matches paths, titles and body text without regard to case. |
 | `read_note` | `path`, optional `start_line`, `limit` | Returns full Markdown by default. For excerpts, lines start at 1 and the default is 100 lines, up to 500. A null `next_line` marks the end. |
 | `get_note_links` | `path`, optional `offset`, `limit` | Returns resolved `outgoing` links and `backlinks` as separate pages in path order. |
+| `preview_note_change` | `path` and either `title` or `folder` | Returns the destination, proposed link edits grouped by file and a plan revision. Use an empty folder string for the vault root. |
+| `apply_note_change` | Same arguments as the preview, plus `expected_revision` and `update_links` | Applies the rename or move. Pass `true` to update the reviewed links or `false` to leave them unchanged. Returns the new path and note revision. |
 | `create_note` | `path`, `content` | Creates a note and any missing parent folders. Fails if the note already exists. |
 | `update_note` | `path`, `content`, `expected_revision` | Replaces the full Markdown only if the revision still matches. |
 | `patch_note` | `path`, `old_text`, `new_text`, `expected_revision` | Replaces exactly one case-sensitive match. Include surrounding text to disambiguate repeated passages. |
@@ -324,6 +335,12 @@ revision of the entire note. Use `patch_note` for edits to a passage.
 On conflict, read again and reconcile the changes. The server serializes
 its own requests and checks the file just before replacing or moving it.
 Other applications can still write concurrently.
+
+For a rename or move, use the **plan revision** from `preview_note_change`
+as `expected_revision`. Repeat the preview if a file involved in the plan
+has changed. Cobblestone stages the edits before applying them and attempts
+to roll them back on failure. A multi-file change is not atomic across
+external editors or a disk failure.
 
 Before removing a note, inspect `get_note_links` for references that may
 break. Deleting leaves links in other notes untouched. To undo a deletion,
