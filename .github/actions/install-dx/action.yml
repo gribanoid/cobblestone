@@ -38,7 +38,10 @@ runs:
         fi
 
         if [[ "$RUNNER_OS" == Windows ]]; then
-          unzip -oq "$archive"
+          DX_ARCHIVE="$archive" pwsh -NoProfile -NonInteractive -Command '
+            $ErrorActionPreference = "Stop"
+            Expand-Archive -LiteralPath $env:DX_ARCHIVE -DestinationPath . -Force
+          '
           ./dx.exe --version
           cygpath -w "$install_dir" >> "$GITHUB_PATH"
         else
