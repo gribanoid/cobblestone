@@ -238,12 +238,12 @@ impl TreeSort {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::NameAsc => "File name (A to Z)",
-            Self::NameDesc => "File name (Z to A)",
-            Self::ModifiedNew => "Modified time (new to old)",
-            Self::ModifiedOld => "Modified time (old to new)",
-            Self::CreatedNew => "Created time (new to old)",
-            Self::CreatedOld => "Created time (old to new)",
+            Self::NameAsc => "Name, A to Z",
+            Self::NameDesc => "Name, Z to A",
+            Self::ModifiedNew => "Modified, newest first",
+            Self::ModifiedOld => "Modified, oldest first",
+            Self::CreatedNew => "Created, newest first",
+            Self::CreatedOld => "Created, oldest first",
         }
     }
 

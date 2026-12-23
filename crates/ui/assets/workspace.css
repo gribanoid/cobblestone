@@ -141,6 +141,11 @@
   white-space: nowrap;
 }
 
+@media (max-width: 410px) {
+  .workspace-empty-actions kbd { display: none; }
+  .workspace-empty-actions button { padding-inline: 12px; gap: 7px; }
+}
+
 .modal.link-review { width: 540px; padding: 22px 24px; border-radius: 12px; }
 .link-review-path, .link-review-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; }
 .link-review-path { color: var(--subtext); font-size: 13px; margin: 10px 0 18px; }

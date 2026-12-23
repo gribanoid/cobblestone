@@ -199,23 +199,12 @@ pub fn IconImage() -> Element {
 }
 
 #[component]
-pub fn IconArrowUpDown() -> Element {
+pub fn IconMoreHorizontal() -> Element {
     rsx! {
         svg {
-            class: "lucide",
-            xmlns: "http://www.w3.org/2000/svg",
-            width: "16",
-            height: "16",
-            view_box: "0 0 24 24",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.75",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: "m21 16-4 4-4-4" }
-            path { d: "M17 20V4" }
-            path { d: "m3 8 4-4 4 4" }
-            path { d: "M7 4v16" }
+            class: "lucide", width: "16", height: "16", view_box: "0 0 24 24",
+            "aria-hidden": "true", stroke: "currentColor", stroke_linecap: "round",
+            path { d: "M5 12h.01M12 12h.01M19 12h.01", stroke_width: "3.5" }
         }
     }
 }

@@ -6,10 +6,10 @@ use crate::actions::{reveal_folder, schedule_search, toggle_expand_all};
 use crate::components::commands::BuiltinCommand;
 use crate::components::tree::VaultTree;
 use crate::icons::{
-    IconArrowUpDown, IconCheck, IconChevronsUpDown, IconFile, IconFolder, IconFolderPlus,
+    IconCheck, IconChevronsUpDown, IconFile, IconFolder, IconFolderPlus, IconMoreHorizontal,
     IconSearch, IconSettings, IconSquarePen,
 };
-use crate::models::SearchHit;
+use crate::models::{SearchHit, VaultNode};
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, ModalState, TreeSort};
 use crate::util::sort_vault_tree;
@@ -43,6 +43,7 @@ pub fn Sidebar() -> Element {
     rsx! {
         aside { class: "sidebar", id: "vault-sidebar", width: "{width}px",
             nav { class: "sidebar-header", aria_label: "Vault navigation",
+                "data-compact": (width < 180).to_string(),
                 button {
                     id: "sidebar-files", class: "icon-tool-btn", r#type: "button",
                     title: "Files", aria_label: "Files", aria_pressed: !search_mode,
@@ -54,6 +55,9 @@ pub fn Sidebar() -> Element {
                     title: "Search vault", aria_label: "Search vault", aria_pressed: search_mode,
                     onclick: move |_| *ctx.focus_search_gen.write() += 1,
                     IconSearch {}
+                }
+                if !search_mode {
+                    FileTools { compact: width < 150 }
                 }
             }
             if search_mode {
@@ -97,91 +101,114 @@ fn focus_search_input() {
     );
 }
 
+fn close_file_options(mut open: Signal<bool>) {
+    open.set(false);
+    document::eval("document.getElementById('file-options')?.focus()");
+}
+
 #[component]
-fn SidebarFiles() -> Element {
+fn FileTools(compact: bool) -> Element {
     let mut ctx = use_context::<AppCtx>();
     let ops = use_context::<Ops>();
-    let tree_sort = ctx.tree_sort;
-    let mut sort_open = use_signal(|| false);
+    let mut open = use_signal(|| false);
+    let mut new_folder = move || {
+        open.set(false);
+        ctx.modal.set(ModalState::NewFolder {
+            parent: None,
+            name: String::new(),
+        });
+    };
+    use_effect(move || {
+        if *ctx.modal.read() != ModalState::None {
+            open.set(false);
+        }
+    });
+    rsx! {
+        div {
+            class: "sidebar-tools",
+            onkeydown: move |event| {
+                if !*open.peek() { return; }
+                let direction = match event.key() {
+                    Key::Escape | Key::Tab => {
+                        event.stop_propagation();
+                        close_file_options(open);
+                        return;
+                    }
+                    Key::ArrowUp => -1,
+                    Key::ArrowDown => 1,
+                    _ => return,
+                };
+                event.prevent_default();
+                let focus = document::eval(r#"
+                    const step = await dioxus.recv();
+                    const items = [...document.querySelectorAll('#file-options-menu button')];
+                    const i = items.indexOf(document.activeElement);
+                    items.at((i + step) % items.length)?.focus();
+                "#);
+                let _ = focus.send(direction);
+            },
+            button {
+                class: "icon-tool-btn", r#type: "button", title: "New note", aria_label: "New note",
+                onclick: move |_| BuiltinCommand::NewNote.run(ctx, ops),
+                IconSquarePen {}
+            }
+            if !compact {
+                button {
+                    class: "icon-tool-btn", r#type: "button", title: "New folder", aria_label: "New folder",
+                    onclick: move |_| new_folder(),
+                    IconFolderPlus {}
+                }
+            }
+            button {
+                id: "file-options", class: "icon-tool-btn", r#type: "button",
+                title: "File options", aria_label: "File options", aria_expanded: *open.read(),
+                aria_haspopup: "menu",
+                onclick: move |_| open.toggle(),
+                IconMoreHorizontal {}
+            }
+            if *open.read() {
+                div { class: "sort-menu-catcher", onclick: move |_| open.set(false) }
+                div {
+                    id: "file-options-menu", class: "sort-menu", role: "menu", aria_label: "File options",
+                    onmounted: move |_| {
+                        document::eval("document.querySelector('#file-options-menu button')?.focus()");
+                    },
+                    if compact {
+                        button {
+                            class: "sort-menu-item", r#type: "button", role: "menuitem",
+                            onclick: move |_| new_folder(),
+                            span { class: "sort-menu-check", IconFolderPlus {} }
+                            "New folder"
+                        }
+                    }
+                    if ctx.tree.read().iter().any(|node| matches!(node, VaultNode::Folder { .. })) {
+                        button {
+                            class: "sort-menu-item", r#type: "button", role: "menuitem",
+                            onclick: move |_| {
+                                close_file_options(open);
+                                toggle_expand_all(ctx);
+                            },
+                            span { class: "sort-menu-check", IconChevronsUpDown {} }
+                            if ctx.expanded.read().is_empty() { "Expand all folders" } else { "Collapse all folders" }
+                        }
+                    }
+                    div { class: "sort-menu-heading", "Sort by" }
+                    SortMenuItems { tree_sort: ctx.tree_sort, sort_open: open }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn SidebarFiles() -> Element {
+    let ctx = use_context::<AppCtx>();
     let sorted_tree = use_memo(move || {
         let mut nodes = ctx.tree.read().clone();
-        sort_vault_tree(&mut nodes, *tree_sort.read());
+        sort_vault_tree(&mut nodes, *ctx.tree_sort.read());
         nodes
     });
     rsx! {
-        div { class: "sidebar-actions",
-            div { class: "sidebar-toolbar",
-                button {
-                    class: "icon-tool-btn",
-                    r#type: "button",
-                    title: "New note",
-                    aria_label: "New note",
-                    onclick: move |_| {
-                        sort_open.set(false);
-                        BuiltinCommand::NewNote.run(ctx, ops);
-                    },
-                    IconSquarePen {}
-                }
-                button {
-                    class: "icon-tool-btn",
-                    r#type: "button",
-                    title: "New folder",
-                    aria_label: "New folder",
-                    onclick: move |_| {
-                        sort_open.set(false);
-                        ctx.modal.set(ModalState::NewFolder {
-                            parent: None,
-                            name: String::new(),
-                        });
-                    },
-                    IconFolderPlus {}
-                }
-                div { class: "sort-wrap",
-                    button {
-                        class: if *sort_open.read() {
-                            "icon-tool-btn active"
-                        } else {
-                            "icon-tool-btn"
-                        },
-                        r#type: "button",
-                        title: "Change sort order",
-                        aria_label: "Change sort order",
-                        aria_expanded: if *sort_open.read() { "true" } else { "false" },
-                        onclick: move |e| {
-                            e.stop_propagation();
-                            let open = *sort_open.peek();
-                            sort_open.set(!open);
-                        },
-                        IconArrowUpDown {}
-                    }
-                    if *sort_open.read() {
-                        div {
-                            class: "sort-menu",
-                            role: "menu",
-                            onclick: move |e| e.stop_propagation(),
-                            SortMenuItems { tree_sort, sort_open }
-                        }
-                    }
-                }
-                button {
-                    class: "icon-tool-btn",
-                    r#type: "button",
-                    title: "Expand or collapse all folders",
-                    aria_label: "Expand or collapse all folders",
-                    onclick: move |_| {
-                        sort_open.set(false);
-                        toggle_expand_all(ctx);
-                    },
-                    IconChevronsUpDown {}
-                }
-            }
-        }
-        if *sort_open.read() {
-            div {
-                class: "sort-menu-catcher",
-                onclick: move |_| sort_open.set(false),
-            }
-        }
         div { class: "note-list", id: "note-list",
             if sorted_tree.read().is_empty() {
                 div { class: "empty-state", "No notes yet" }
@@ -319,25 +346,18 @@ fn match_segments<'a>(text: &'a str, terms: &[String]) -> Vec<(&'a str, bool)> {
 }
 
 #[component]
-fn SortMenuItems(mut tree_sort: Signal<TreeSort>, mut sort_open: Signal<bool>) -> Element {
+fn SortMenuItems(mut tree_sort: Signal<TreeSort>, sort_open: Signal<bool>) -> Element {
     let current = *tree_sort.read();
     rsx! {
         for mode in TreeSort::ALL {
-            if needs_sort_separator(mode) {
-                div { class: "tree-context-separator" }
-            }
             button {
-                class: if current == mode {
-                    "sort-menu-item selected"
-                } else {
-                    "sort-menu-item"
-                },
+                class: "sort-menu-item",
                 r#type: "button",
                 role: "menuitemradio",
-                aria_checked: if current == mode { "true" } else { "false" },
+                aria_checked: current == mode,
                 onclick: move |_| {
                     tree_sort.set(mode);
-                    sort_open.set(false);
+                    close_file_options(sort_open);
                 },
                 span { class: "sort-menu-check",
                     if current == mode {
@@ -348,10 +368,6 @@ fn SortMenuItems(mut tree_sort: Signal<TreeSort>, mut sort_open: Signal<bool>) -
             }
         }
     }
-}
-
-fn needs_sort_separator(mode: TreeSort) -> bool {
-    matches!(mode, TreeSort::ModifiedNew | TreeSort::CreatedNew)
 }
 
 #[cfg(test)]
