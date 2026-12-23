@@ -13,6 +13,9 @@ use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, ModalState, TreeSort};
 use crate::util::sort_vault_tree;
 
+mod resize;
+use resize::{SidebarDivider, SidebarWidth};
+
 #[component]
 pub fn Sidebar() -> Element {
     let mut ctx = use_context::<AppCtx>();
@@ -33,9 +36,11 @@ pub fn Sidebar() -> Element {
         }
     });
     let project_label = ctx.project_label;
+    let size = use_signal(SidebarWidth::default);
+    let width = size.read().pixels();
 
     rsx! {
-        aside { class: "sidebar",
+        aside { class: "sidebar", id: "vault-sidebar", width: "{width}px",
             nav { class: "sidebar-header", aria_label: "Vault navigation",
                 button {
                     id: "sidebar-files", class: "icon-tool-btn", r#type: "button",
@@ -80,6 +85,7 @@ pub fn Sidebar() -> Element {
                     IconSettings {}
                 }
             }
+            SidebarDivider { size }
         }
     }
 }

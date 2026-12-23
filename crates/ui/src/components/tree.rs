@@ -165,7 +165,6 @@ fn FileNode(name: String, path: String) -> Element {
                     );
                 }
             },
-            span { class: "tree-spacer" }
             span { class: "tree-note-icon", IconImage {} }
             span { class: "tree-note-title", "{stem}" }
             span { class: "tree-file-ext", "{ext}" }
@@ -228,6 +227,7 @@ fn FolderNode(
             "data-drop-folder": "{path}",
             div {
                 class: "{class}",
+                title: "{path}",
                 draggable: "true",
                 ondragstart: {
                     let path = path.clone();
@@ -336,6 +336,8 @@ fn NoteNode(
     rsx! {
         div {
             class: "{class}",
+            title: "{title}\n{slug}.md",
+            aria_current: if is_active { "page" } else { "false" },
             draggable: "true",
             ondragstart: {
                 let slug = slug.clone();
@@ -371,7 +373,6 @@ fn NoteNode(
                     );
                 }
             },
-            span { class: "tree-spacer" }
             span { class: "tree-note-icon", IconFile {} }
             span { class: "tree-note-title", "{title}" }
         }

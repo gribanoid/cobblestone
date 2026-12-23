@@ -16,11 +16,10 @@
   --border:    #2e2e2e;
   --shadow:    rgba(0, 0, 0, .45);
   --backdrop:  rgba(0, 0, 0, .55);
-  --sidebar-w: 260px;
   --workspace-bar-height: 38px;
   --right-panel-w: 240px;
-  --tree-indent: 14px;
-  --tree-guide: color-mix(in srgb, var(--muted) 40%, var(--border));
+  --tree-indent: 16px;
+  --tree-guide: color-mix(in srgb, var(--muted) 20%, transparent);
 }
 html[data-theme="light"],
 body[data-theme="light"],
@@ -43,7 +42,6 @@ body[data-theme="light"],
   --border:    #d0d0c8;
   --shadow:    rgba(30, 30, 20, .18);
   --backdrop:  rgba(30, 30, 20, .35);
-  --tree-guide: color-mix(in srgb, var(--muted) 35%, var(--border));
 }
 *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0 }
 html, body { height: 100%; font-size: 14px }
@@ -79,11 +77,26 @@ input, textarea { font: inherit; outline: none; color: inherit }
 
 /* ─── Sidebar ────────────────────────────────────────────────────────────── */
 .sidebar {
-  width: var(--sidebar-w); min-width: var(--sidebar-w);
+  position: relative; flex: none; min-width: 0; max-width: 42vw;
   background: var(--surface); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; overflow: hidden;
+  display: flex; flex-direction: column;
   user-select: none;
 }
+.sidebar-divider {
+  position: absolute; inset: 0 -7px 0 auto; z-index: 10;
+  width: 9px; cursor: col-resize; touch-action: none; outline: none;
+}
+.sidebar-divider::before {
+  content: ""; position: absolute; inset: 0 auto 0 2px; width: 2px;
+  background: transparent; transition: background .12s;
+}
+.sidebar-divider:is(:hover, :focus-visible, [data-resizing="true"])::before {
+  background: var(--accent);
+}
+.sidebar-divider:is(:active, [data-resizing="true"])::after {
+  content: ""; position: fixed; inset: 0; cursor: col-resize;
+}
+.sidebar:has(.dragging) .sidebar-divider { pointer-events: none }
 .sidebar-header {
   display: flex; align-items: center; gap: 3px;
   flex: 0 0 var(--workspace-bar-height);
@@ -106,6 +119,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
   padding: 5px 8px;
 }
 .sidebar-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -121,15 +135,13 @@ input, textarea { font: inherit; outline: none; color: inherit }
 }
 .icon-tool-btn:hover { background: var(--surface2); color: var(--text) }
 .icon-tool-btn.active { background: var(--surface2); color: var(--text) }
-.sort-wrap { position: relative; }
 .sort-menu-catcher {
   position: fixed; inset: 0; z-index: 140;
 }
 .sort-menu {
   position: absolute;
   top: calc(100% + 4px);
-  left: 50%;
-  transform: translateX(-50%);
+  left: max(0px, 50% - 110px);
   z-index: 150;
   min-width: 220px;
   background: var(--surface);
@@ -179,8 +191,8 @@ input, textarea { font: inherit; outline: none; color: inherit }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.note-list { flex: 1; overflow-y: auto; padding: 2px 0; min-height: 0 }
-.vault-tree { padding: 2px 0 8px; min-height: 100% }
+.note-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 2px 0; min-height: 0 }
+.vault-tree { padding: 2px 6px 8px; min-height: 100% }
 .note-list.drag-over,
 .vault-tree.drag-over {
   background: color-mix(in srgb, var(--accent), transparent 92%);
@@ -191,7 +203,7 @@ input, textarea { font: inherit; outline: none; color: inherit }
   background: color-mix(in srgb, var(--accent), transparent 85%);
   border-left-color: var(--accent);
 }
-.tree-note, .tree-folder { cursor: grab; touch-action: none; }
+.tree-note, .tree-folder { touch-action: none; }
 /* Source stays readable; accent fill marks the dragged row. */
 .tree-note.dragging, .tree-folder.dragging {
   opacity: 1;
@@ -253,55 +265,28 @@ input, textarea { font: inherit; outline: none; color: inherit }
   padding-left: 20px;
 }
 .tree-children {
-  margin-left: var(--tree-indent);
-  padding-left: calc(var(--tree-indent) - 2px);
+  margin-left: calc(var(--tree-indent) - 3px);
+  padding-left: 2px;
   border-left: 1px solid var(--tree-guide);
 }
-.tree-folder, .tree-note {
+.tree-folder, .tree-note, .tree-file {
   position: relative;
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 8px;
-  cursor: pointer; border-left: 2px solid transparent;
-  font-size: 12.5px; min-height: 28px;
+  display: flex; align-items: flex-start; gap: 6px;
+  min-height: 28px; padding: 5px 7px 5px 5px;
+  cursor: pointer; border-left: 2px solid transparent; border-radius: 5px;
+  font-size: 13px; font-weight: 400; line-height: 18px;
+  color: color-mix(in srgb, var(--text) 76%, var(--subtext));
 }
-.tree-children > .tree-note::before,
-.tree-children > .tree-folder-wrap > .tree-folder::before {
-  content: "";
-  position: absolute;
-  left: calc(-1 * var(--tree-indent) + 2px);
-  top: 50%;
-  width: calc(var(--tree-indent) - 6px);
-  height: 1px;
-  background: var(--tree-guide);
-  pointer-events: none;
+.tree-folder:hover, .tree-note:hover, .tree-file:hover {
+  background: color-mix(in srgb, var(--surface2) 76%, transparent); color: var(--text);
 }
-.tree-folder:hover, .tree-note:hover { background: var(--surface2) }
 /* Finder file dragged over a folder / the tree root. */
 .tree-folder.cb-file-drop-over,
 .vault-tree.cb-file-drop-over {
   background: color-mix(in srgb, var(--accent), transparent 78%);
   border-left-color: var(--accent);
 }
-/* Attachment rows: same metrics as notes, muted, with an extension badge. */
-.tree-file {
-  position: relative;
-  display: flex; align-items: center; gap: 4px;
-  padding: 4px 8px;
-  cursor: pointer; border-left: 2px solid transparent;
-  font-size: 12.5px; min-height: 28px;
-  color: var(--subtext);
-}
-.tree-file:hover { background: var(--surface2); color: var(--text) }
-.tree-children > .tree-file::before {
-  content: "";
-  position: absolute;
-  left: calc(-1 * var(--tree-indent) + 2px);
-  top: 50%;
-  width: calc(var(--tree-indent) - 6px);
-  height: 1px;
-  background: var(--tree-guide);
-}
-.tree-file .tree-note-title { flex: 1 1 auto; min-width: 0 }
+.tree-file { color: var(--subtext) }
 .tree-file-ext {
   flex: 0 0 auto;
   font-size: 9.5px;
@@ -328,9 +313,13 @@ input, textarea { font: inherit; outline: none; color: inherit }
   max-height: 280px;
   border-radius: 4px;
 }
-.tree-note.active { background: var(--surface2); border-left-color: var(--accent) }
+.tree-note.active, .tree-file.active {
+  color: var(--text); font-weight: 500;
+  background: color-mix(in srgb, var(--accent) 17%, var(--surface));
+}
+.active > .tree-note-icon { color: var(--accent); opacity: 1 }
 .tree-chevron {
-  flex: 0 0 16px; width: 16px; height: 16px;
+  flex: 0 0 12px; height: 18px; margin-right: -2px;
   display: grid; place-items: center;
   color: var(--muted);
 }
@@ -342,27 +331,22 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .tree-folder.expanded .tree-chevron svg.lucide {
   transform: rotate(90deg);
 }
-.tree-spacer { flex: 0 0 16px; width: 16px }
 .tree-folder-icon,
 .tree-note-icon {
-  flex: 0 0 14px; width: 14px; height: 14px;
+  flex: 0 0 14px; width: 14px; height: 18px;
   display: grid; place-items: center;
-  color: var(--muted);
+  color: var(--muted); opacity: .8;
 }
-.tree-folder-icon svg.lucide {
-  width: 14px; height: 14px;
-  stroke: var(--subtext);
-}
-.tree-note-icon svg.lucide {
-  width: 13px; height: 13px;
-  stroke: var(--subtext);
-}
+.tree-folder-icon { color: var(--subtext); opacity: .95 }
 .tree-folder-name, .tree-note-title {
-  flex: 1; min-width: 0; white-space: nowrap;
+  flex: 1; min-width: 0;
   overflow: hidden; text-overflow: ellipsis;
 }
-.tree-note-title { color: var(--text); font-weight: 500 }
-.tree-folder-name { color: var(--subtext); font-weight: 500 }
+.tree-note-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.tree-folder-name { color: var(--text); font-weight: 500; white-space: nowrap }
 .note-item {
   display: grid; width: 100%; text-align: start; background: transparent;
   padding: 6px 10px; cursor: pointer;
@@ -408,7 +392,6 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .attachment-view { flex: 1; display: grid; place-items: center; min-height: 0; overflow: auto; }
 .attachment-view img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .attachment-view object { width: 100%; height: 100%; }
-.tree-file.active { background: var(--surface2); }
 .editor-container {
   display: flex; flex-direction: column; flex: 1; min-height: 0;
   background: var(--bg); color: var(--text);
@@ -1099,12 +1082,12 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .modal-hint, .modal .modal-hint { font-size: 12px; color: var(--subtext); margin-bottom: 12px; }
 
 @media (max-width: 900px) {
-  .app { --sidebar-w: clamp(130px, 27vw, 260px); --right-panel-w: 200px; }
+  .app { --right-panel-w: 200px; }
 }
 @media (max-width: 740px) {
   .app {
     display: grid;
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
   }
   .sidebar { grid-area: 1 / 1 / -1; }
