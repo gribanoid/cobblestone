@@ -88,7 +88,7 @@ In a local exercise, extend that test to create two notes and check that creatin
 
 Next, follow `cb ls` from the `Command` enum and its `match` in [`crates/cli/src/main.rs`](crates/cli/src/main.rs) into the store. Compare the same storage call from the browser API in [`crates/cli/src/web.rs`](crates/cli/src/web.rs) and the desktop backend in [`crates/ui/src/backend/direct.rs`](crates/ui/src/backend/direct.rs).
 
-For an example of a closure, follow `update_note` in [the MCP server](crates/cli/src/mcp.rs) to `Store::replace_if`. The server supplies a function that compares revisions. The store calls it at most once with the current Markdown, which is why the argument is `impl FnOnce(&str) -> bool`. Run `cargo test -p cobblestone-core --locked conditional_edits` to see how a rejected change leaves the original file intact.
+For an example of a closure, follow `update_note` in [the MCP write tools](crates/cli/src/mcp/write.rs) to `Store::replace_if`. The server supplies a function that compares revisions. The store calls it at most once with the current Markdown, which is why the argument is `impl FnOnce(&str) -> bool`. Compare it with [`Store::trash_note_if`](crates/core/src/trash.rs). Run `cargo test -p cobblestone-core --locked conditional_` to see how a rejected change leaves the original file intact.
 
 To see how Cargo features combine across dependencies, run `cargo tree -p cb --locked -e features -i tokio`. The CLI requests `macros`, `net`, and `rt-multi-thread`. The feature tree also shows what Axum and the static file server enable.
 
@@ -276,37 +276,61 @@ launch the resulting `target/release/cb` binary (`cb.exe` on Windows).
 The desktop app can stay closed. The server opens no network port and
 ignores the default vault, `CB_DIR` and desktop project switches.
 
+Choose the access level when starting the server. Existing clients with
+`--allow-write` keep their current access to live notes.
+
+| Flags after `cb mcp --vault /path/to/Notes` | Access |
+|---|---|
+| None | List, search, read and inspect links |
+| `--allow-write` | Also create, replace, patch and append |
+| `--allow-write --allow-delete` | Also move notes to the vault Trash, list deleted notes and restore them |
+
 For clients that accept an `mcpServers` configuration, replace both absolute paths.
+This example enables all three groups of tools.
 
 ```json
 {
   "mcpServers": {
     "cobblestone": {
       "command": "/absolute/path/to/cb",
-      "args": ["mcp", "--vault", "/absolute/path/to/Notes", "--allow-write"]
+      "args": ["mcp", "--vault", "/absolute/path/to/Notes", "--allow-write", "--allow-delete"]
     }
   }
 }
 ```
 
-Omit `--allow-write` for read-only access. Only connect a client you trust.
-Its model provider may receive the notes returned by tools. Use a separate
-folder to share a smaller set of notes.
+Restart the server after changing the flags. Only connect a client you trust.
+Its model provider may receive the notes returned by tools. With Trash access,
+the client can also restore notes previously deleted in the desktop app.
+Use a separate folder to share a smaller set of notes.
 
 | Tool | Arguments | Behavior |
 |---|---|---|
 | `list_notes` | Optional `offset`, `limit` | Lists relative paths and titles in path order, 30 per page by default, up to 100. |
 | `search_notes` | `query`, optional `offset`, `limit` | Matches paths, titles and body text without regard to case. |
-| `read_note` | `path` | Returns full Markdown and a revision tied to the path and content. |
+| `read_note` | `path`, optional `start_line`, `limit` | Returns full Markdown by default. For excerpts, lines start at 1 and the default is 100 lines, up to 500. A null `next_line` marks the end. |
+| `get_note_links` | `path`, optional `offset`, `limit` | Returns resolved `outgoing` links and `backlinks` as separate pages in path order. |
 | `create_note` | `path`, `content` | Creates a note and any missing parent folders. Fails if the note already exists. |
 | `update_note` | `path`, `content`, `expected_revision` | Replaces the full Markdown only if the revision still matches. |
+| `patch_note` | `path`, `old_text`, `new_text`, `expected_revision` | Replaces exactly one case-sensitive match. Include surrounding text to disambiguate repeated passages. |
+| `append_note` | `path`, `content`, `expected_revision` | Adds the supplied text verbatim. Include any newlines you need. |
+| `delete_note` | `path`, `expected_revision` | Moves a single note to Trash and returns its `trash_id`, original path and deletion time. |
+| `list_trash` | Optional `offset`, `limit` | Lists deleted notes newest first. The `deleted_at` field is Unix time in milliseconds. |
+| `restore_note` | `trash_id` | Restores a note to its original path. If that path is occupied, both versions stay in place. |
 
-Use paths like `Work/Plan.md`. The last two tools require `--allow-write`.
-Read before editing, preserve unrelated content and pass the returned
-`revision` as `expected_revision`. On conflict, read again and reconcile
-the changes. The server serializes its own requests and checks the file
-just before atomic replacement. Other applications can still write concurrently.
-There are no delete, move, shell or vault-switching tools.
+Use paths like `Work/Plan.md`. Read before editing or deleting and pass the
+returned `revision` as `expected_revision`. Even an excerpt carries the
+revision of the entire note. Use `patch_note` for edits to a passage.
+On conflict, read again and reconcile the changes. The server serializes
+its own requests and checks the file just before replacing or moving it.
+Other applications can still write concurrently.
+
+Before removing a note, inspect `get_note_links` for references that may
+break. Deleting leaves links in other notes untouched. To undo a deletion,
+pass its `trash_id` to `restore_note` or open **Settings → Projects → Trash**
+in the app. Each deletion has a separate ID, even for the same path.
+MCP cannot permanently delete files, manage attachments or folders in
+Trash, run shell commands or switch vaults.
 
 ### Interactive TUI — `cb -i`
 

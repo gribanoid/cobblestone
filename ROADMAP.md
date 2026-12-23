@@ -91,7 +91,11 @@ The store supports nested folders, attachments, tags, wikilinks and `note_graph`
 
 ### `cb` (CLI)
 
-**Shipped:** ls/new/show/edit/rm/search, TUI, web, backup/restore, plugin + project commands, local MCP server with optional revision-checked writes.
+**Shipped:** ls/new/show/edit/rm/search, TUI, web, backup/restore, plugin + project commands.
+
+The [local MCP server](README.md#local-mcp-server) supports note excerpts,
+link inspection, revision-checked edits and opt-in Trash access. Deleted
+notes can be restored from the client or the graphical app.
 
 **Next:**
 
@@ -135,7 +139,7 @@ The shared UI includes the file tree, drag and drop, editor modes, command palet
 
 ### `cobblestone-plugin-bridge`
 
-**Next:** one-shot import of upstream `data.json` (read-only `.obsidian`); keep all upstream ids only here.
+**Next:** read-only import of upstream plugin settings from `data.json`. Keep upstream identifiers in the bridge.
 
 ### `cobblestone-plugin-host`
 
