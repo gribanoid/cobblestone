@@ -904,10 +904,7 @@ pub async fn create_folder(
     };
     match backend.create_folder(&path).await {
         Ok(()) => {
-            if let Some(p) = &parent {
-                ctx.expanded.write().insert(p.clone());
-            }
-            ctx.expanded.write().insert(path);
+            expand_folder_path(&mut ctx.expanded.write(), &path);
             reload_tree(ctx, backend).await;
         }
         Err(e) => ctx.show_error(e),

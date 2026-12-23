@@ -13,8 +13,12 @@ pub fn Modals() -> Element {
     let ctx = use_context::<AppCtx>();
     match ctx.modal.read().clone() {
         ModalState::None => rsx! {},
-        ModalState::NewNote { folder, title } => rsx! { NewNoteModal { folder, title } },
-        ModalState::NewFolder { parent, name } => rsx! { NewFolderModal { parent, name } },
+        ModalState::NewNote { folder, title } => {
+            rsx! { CreateDialog { kind: CreateKind::Note, folder, title } }
+        }
+        ModalState::NewFolder { parent, name } => {
+            rsx! { CreateDialog { kind: CreateKind::Folder, folder: parent, title: name } }
+        }
         ModalState::Rename { kind, value } => rsx! { RenameModal { kind, value } },
         ModalState::LinkReview(review) => rsx! { LinkReviewModal { review } },
         ModalState::Delete { title, message, .. } => rsx! { DeleteModal { title, message } },
@@ -317,51 +321,121 @@ fn note_names_accept_markdown_extensions_and_check_the_selected_folder() {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum CreateKind {
+    Note,
+    Folder,
+}
+
+fn new_folder_name<'a>(
+    raw: &'a str,
+    parent: &str,
+    folders: &[String],
+) -> Result<&'a str, &'static str> {
+    let name = raw.trim();
+    if name.is_empty() {
+        return Ok("");
+    }
+    if name
+        .split('/')
+        .any(|part| part.trim().is_empty() || part.starts_with('.'))
+        || name.contains('\\')
+        || name.chars().any(char::is_control)
+    {
+        return Err("Choose a visible folder name. Use / for subfolders.");
+    }
+    let path = if parent.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{parent}/{name}")
+    };
+    if folders.contains(&path) {
+        return Err("This folder already exists.");
+    }
+    Ok(name)
+}
+
+#[test]
+fn folder_names_are_checked_relative_to_the_selected_parent() {
+    let folders = ["Work/Ideas".into()];
+    assert_eq!(new_folder_name(" Ideas ", "", &folders), Ok("Ideas"));
+    assert!(new_folder_name("Ideas", "Work", &folders).is_err());
+    assert_eq!(
+        new_folder_name("Notes/April", "Work", &folders),
+        Ok("Notes/April")
+    );
+    for invalid in ["/tmp", "a//b", "..", "a/../b", ".hidden", "a/.hidden"] {
+        assert!(new_folder_name(invalid, "", &folders).is_err());
+    }
+}
+
 #[component]
-fn NewNoteModal(folder: Option<String>, title: String) -> Element {
+fn CreateDialog(kind: CreateKind, folder: Option<String>, title: String) -> Element {
+    let (heading, location_label, button_label) = match kind {
+        CreateKind::Note => ("New note", "Folder", "Create note"),
+        CreateKind::Folder => ("New folder", "Parent folder", "Create folder"),
+    };
     let mut ctx = use_context::<AppCtx>();
     let ops = use_context::<Ops>();
     let mut draft = use_signal(|| title);
     let mut location = use_signal(|| folder.unwrap_or_default());
     let folders = use_memo(move || crate::util::collect_folder_paths(&ctx.tree.read()));
     let suggestion = use_memo(move || {
+        if kind == CreateKind::Folder {
+            return "Folder name".to_owned();
+        }
         crate::actions::untitled_names(&ctx.notes.read(), &location.read())
             .next()
             .unwrap_or_default()
     });
-    let issue = new_note_name(&draft.read(), &location.read(), &ctx.notes.read()).err();
+    let name = use_memo(move || {
+        let input = draft.read();
+        let folder = location.read();
+        match kind {
+            CreateKind::Note => new_note_name(&input, &folder, &ctx.notes.read()),
+            CreateKind::Folder => new_folder_name(&input, &folder, &folders.read()),
+        }
+        .map(str::to_owned)
+    });
+    let issue = name.read().as_ref().err().copied();
     let mut pending = use_signal(|| false);
-    let disabled = issue.is_some() || *pending.read() || *ctx.busy.read();
+    let disabled = issue.is_some()
+        || *pending.read()
+        || *ctx.busy.read()
+        || (kind == CreateKind::Folder && draft.read().trim().is_empty());
     let mut submit = move || {
-        if *pending.peek() || *ctx.busy.peek() {
+        if disabled || *pending.peek() {
             return;
         }
-        let folder = location.peek().clone();
-        let raw = draft.peek();
-        let Ok(name) = new_note_name(&raw, &folder, &ctx.notes.peek()) else {
+        let Ok(name) = name.peek().clone() else {
             return;
         };
+        let folder = location.peek().clone();
+        let parent = (!folder.is_empty()).then_some(folder);
         pending.set(true);
-        ops.send(AppOp::CreateNote {
-            title: name.to_owned(),
-            folder: (!folder.is_empty()).then_some(folder),
+        ops.send(match kind {
+            CreateKind::Note => AppOp::CreateNote {
+                title: name,
+                folder: parent,
+            },
+            CreateKind::Folder => AppOp::CreateFolder { name, parent },
         });
     };
     rsx! {
         div {
-            class: "modal-backdrop", id: "note-modal",
+            class: "modal-backdrop", id: "create-modal",
             onclick: move |_| ctx.dismiss_overlays(),
             div {
-                class: "modal new-note-dialog", role: "dialog", aria_modal: "true",
-                aria_labelledby: "new-note-heading",
+                class: "modal create-dialog", role: "dialog", aria_modal: "true",
+                aria_labelledby: "create-heading",
                 onclick: move |event| event.stop_propagation(),
-                h3 { id: "new-note-heading", "New note" }
-                label { r#for: "note-title-input", "Name" }
+                h3 { id: "create-heading", "{heading}" }
+                label { r#for: "create-name", "Name" }
                 input {
-                    id: "note-title-input", class: "modal-input", r#type: "text",
+                    id: "create-name", class: "modal-input", r#type: "text",
                     placeholder: "{suggestion}", autocomplete: "off", value: "{draft}",
                     aria_invalid: issue.is_some(),
-                    aria_describedby: issue.map(|_| "new-note-error"),
+                    aria_describedby: issue.map(|_| "create-error"),
                     onmounted: move |event| async move { let _ = event.data().set_focus(true).await; },
                     oninput: move |event| draft.set(event.value()),
                     onkeydown: move |event| {
@@ -372,11 +446,11 @@ fn NewNoteModal(folder: Option<String>, title: String) -> Element {
                     },
                 }
                 if let Some(message) = issue {
-                    div { id: "new-note-error", role: "alert", "{message}" }
+                    div { id: "create-error", role: "alert", "{message}" }
                 }
-                label { r#for: "new-note-folder", "Folder" }
+                label { r#for: "create-location", "{location_label}" }
                 select {
-                    id: "new-note-folder", class: "modal-input", value: "{location}",
+                    id: "create-location", class: "modal-input", value: "{location}",
                     onchange: move |event| location.set(event.value()),
                     option { value: "", "Vault root" }
                     for path in folders.read().iter() {
@@ -390,69 +464,7 @@ fn NewNoteModal(folder: Option<String>, title: String) -> Element {
                     }
                     button {
                         class: "tb-btn primary", r#type: "button", disabled,
-                        onclick: move |_| submit(), "Create note"
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn NewFolderModal(parent: Option<String>, name: String) -> Element {
-    let mut ctx = use_context::<AppCtx>();
-    let ops = use_context::<Ops>();
-    let mut draft = use_signal(|| name);
-    let hint = parent.clone().unwrap_or_else(|| "Root".into());
-
-    rsx! {
-        div { class: "modal-backdrop", id: "folder-modal", style: "display:flex",
-            div { class: "modal",
-                h3 { "New folder" }
-                p { id: "folder-modal-hint", "Parent: {hint}" }
-                input {
-                    id: "folder-name-input",
-                    class: "modal-input",
-                    r#type: "text",
-                    placeholder: "Folder name",
-                    autocomplete: "off",
-                    value: "{draft}",
-                    onmounted: move |e| { drop(e.data().set_focus(true)); },
-                    oninput: move |e| draft.set(e.value()),
-                    onkeydown: {
-                        let parent = parent.clone();
-                        move |e| {
-                            if e.data().key() == Key::Enter {
-                                e.prevent_default();
-                                let n = draft.peek().trim().to_string();
-                                if !n.is_empty() {
-                                    ops.send(AppOp::CreateFolder {
-                                        name: n,
-                                        parent: parent.clone(),
-                                    });
-                                }
-                            }
-                        }
-                    },
-                }
-                div { class: "modal-actions",
-                    button {
-                        class: "tb-btn",
-                        onclick: move |_| ctx.modal.set(ModalState::None),
-                        "Cancel"
-                    }
-                    button {
-                        class: "tb-btn primary",
-                        onclick: move |_| {
-                            let n = draft.peek().trim().to_string();
-                            if !n.is_empty() {
-                                ops.send(AppOp::CreateFolder {
-                                    name: n,
-                                    parent: parent.clone(),
-                                });
-                            }
-                        },
-                        "Create"
+                        onclick: move |_| submit(), "{button_label}"
                     }
                 }
             }
@@ -471,20 +483,21 @@ fn RenameModal(kind: RenameKind, value: String) -> Element {
     };
 
     rsx! {
-        div { class: "modal-backdrop", id: "rename-modal", style: "display:flex",
-            div { class: "modal",
+        div { class: "modal-backdrop", id: "rename-modal", onclick: move |_| ctx.dismiss_overlays(),
+            div { class: "modal create-dialog", role: "dialog", aria_modal: "true",
+                aria_labelledby: "rename-modal-title", onclick: move |event| event.stop_propagation(),
                 h3 { id: "rename-modal-title", "{title}" }
                 input {
-                    id: "rename-input",
+                    id: "rename-input", aria_label: "Name",
                     class: "modal-input",
                     r#type: "text",
                     placeholder: "Name",
                     autocomplete: "off",
                     value: "{draft}",
-                    onmounted: move |e| { drop(e.data().set_focus(true)); },
+                    onmounted: move |e| async move { let _ = e.data().set_focus(true).await; },
                     oninput: move |e| draft.set(e.value()),
                     onkeydown: move |e| {
-                        if e.data().key() == Key::Enter {
+                        if e.key() == Key::Enter && !e.is_composing() {
                             e.prevent_default();
                             ops.send(AppOp::ConfirmRename(draft.peek().clone()));
                         }
@@ -497,7 +510,7 @@ fn RenameModal(kind: RenameKind, value: String) -> Element {
                         "Cancel"
                     }
                     button {
-                        class: "tb-btn primary",
+                        class: "tb-btn primary", disabled: draft.read().trim().is_empty(),
                         onclick: move |_| {
                             ops.send(AppOp::ConfirmRename(draft.peek().clone()));
                         },

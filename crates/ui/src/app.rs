@@ -227,7 +227,10 @@ pub fn App() -> Element {
 
     let modal_open = matches!(
         &*ctx.modal.read(),
-        crate::state::ModalState::LinkReview(_) | crate::state::ModalState::NewNote { .. }
+        crate::state::ModalState::LinkReview(_)
+            | crate::state::ModalState::NewNote { .. }
+            | crate::state::ModalState::NewFolder { .. }
+            | crate::state::ModalState::Rename { .. }
     );
     rsx! {
         document::Stylesheet { href: CSS }

@@ -949,28 +949,28 @@ input, textarea { font: inherit; outline: none; color: inherit }
 }
 .modal-input:focus { border-color: var(--accent) }
 .modal-input::placeholder { color: var(--muted) }
-.modal.new-note-dialog {
+.modal.create-dialog {
   width: 400px; padding: 22px 24px; border-radius: 14px;
   background: var(--bg); border-color: var(--overlay);
 }
-.new-note-dialog h3 { margin-bottom: 18px; font-size: 18px; letter-spacing: -.02em }
-.new-note-dialog label {
+.create-dialog h3 { margin-bottom: 18px; font-size: 18px; letter-spacing: -.02em }
+.create-dialog label {
   display: block; margin: 14px 0 6px;
   font-size: 12px; font-weight: 500; color: var(--subtext);
 }
-.new-note-dialog .modal-input {
+.create-dialog .modal-input {
   margin: 0; height: 38px; border-radius: 7px; padding: 0 10px;
   font: inherit; font-size: 13px; background: var(--surface);
 }
-.new-note-dialog .modal-input:focus {
+.create-dialog .modal-input:focus {
   outline: none; border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
 }
-.new-note-dialog .modal-input[aria-invalid="true"] { border-color: var(--red); box-shadow: none }
-#new-note-error { color: var(--red); margin-top: 6px; font-size: 12px }
-.new-note-dialog .modal-actions { margin-top: 22px }
-.new-note-dialog .tb-btn { padding: 8px 14px; border-radius: 7px }
-.new-note-dialog .tb-btn:disabled { opacity: .48; cursor: default }
+.create-dialog .modal-input[aria-invalid="true"] { border-color: var(--red); box-shadow: none }
+#create-error { color: var(--red); margin-top: 6px; font-size: 12px }
+.create-dialog .modal-actions { margin-top: 22px }
+.create-dialog .tb-btn { padding: 8px 14px; border-radius: 7px }
+.create-dialog .tb-btn:disabled { opacity: .48; cursor: default }
 
 /* ─── Error toast ────────────────────────────────────────────────────────── */
 .error-toast {
