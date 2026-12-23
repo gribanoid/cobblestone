@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 
+mod note_change;
 mod projects;
 mod trash;
 
+pub use cobblestone_markdown::{LinkEdit, NoteChange, NoteChangePreview, NoteLinkUpdates};
 pub use projects::{ProjectEntry, ProjectsConfig, resolve_vault_root};
 pub use trash::{TrashEntry, TrashKind};
 
@@ -683,6 +685,16 @@ fn is_created_stamp(line: &str) -> bool {
     t.starts_with("*Created:") && t.ends_with('*')
 }
 
+fn note_title(name: &str, content: &str) -> String {
+    content
+        .lines()
+        .find(|l| l.starts_with("# "))
+        .map(|l| l.trim_start_matches("# ").trim())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| name.rsplit('/').next().unwrap_or(name))
+        .to_owned()
+}
+
 fn set_content_title(content: &str, title: &str) -> String {
     if content.starts_with("# ") {
         let line_end = content.find('\n').map_or(content.len(), |end| {
@@ -721,12 +733,7 @@ impl Note {
         let meta = fs::metadata(path).with_context(|| format!("Cannot stat {}", path.display()))?;
         let name = relative_note_id(root, path)?;
 
-        let title = content
-            .lines()
-            .find(|l| l.starts_with("# "))
-            .map(|l| l.trim_start_matches("# ").trim().to_string())
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| name.rsplit('/').next().unwrap_or(&name).to_string());
+        let title = note_title(&name, &content);
 
         let preview: String = content
             .lines()

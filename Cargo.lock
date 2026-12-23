@@ -691,6 +691,7 @@ dependencies = [
  "filetime",
  "rustix 1.1.6",
  "serde",
+ "sha2",
  "tempfile",
  "toml",
  "windows-sys 0.61.2",
@@ -718,6 +719,7 @@ name = "cobblestone-markdown"
 version = "0.1.0"
 dependencies = [
  "pulldown-cmark",
+ "serde",
 ]
 
 [[package]]

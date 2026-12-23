@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 
+mod change;
+pub use change::{NoteChange, NoteChangePreview, NoteLinkUpdates};
+
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
+
+mod rewrite;
+pub use rewrite::{LinkEdit, rewrite_wikilinks};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Wikilink<'a> {
@@ -46,6 +53,10 @@ impl<'a> Wikilink<'a> {
 }
 
 pub fn wikilinks(content: &str) -> impl Iterator<Item = Wikilink<'_>> {
+    wikilink_spans(content).map(|(_, link)| link)
+}
+
+fn wikilink_spans(content: &str) -> impl Iterator<Item = (Range<usize>, Wikilink<'_>)> {
     let parser = content.contains("[[").then(|| {
         Parser::new_ext(
             content,
@@ -63,7 +74,7 @@ pub fn wikilinks(content: &str) -> impl Iterator<Item = Wikilink<'_>> {
             Event::Start(Tag::Link {
                 link_type: LinkType::WikiLink { .. },
                 ..
-            }) => Wikilink::parse(&content[range]),
+            }) => Wikilink::parse(&content[range.clone()]).map(|link| (range, link)),
             _ => None,
         })
 }
