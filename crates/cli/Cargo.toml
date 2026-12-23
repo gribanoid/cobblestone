@@ -23,10 +23,12 @@ crossterm  = "0.28"
 dirs       = "5"
 open       = "5"
 ratatui    = "0.29"
+rmcp       = { version = "3.17", default-features = false, features = ["server", "macros", "transport-io"] }
 axum       = "0.8"
 tokio      = { version = "1",   features = ["macros", "net", "rt-multi-thread"] }
 serde      = { version = "1",   features = ["derive"] }
 serde_json = "1"
+sha2       = "0.10"
 tower-http = { version = "0.6", features = ["fs"] }
 zip        = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"

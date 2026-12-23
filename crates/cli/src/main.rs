@@ -6,6 +6,7 @@ use clap::{Parser, Subcommand};
 mod commands;
 mod interactive;
 mod list;
+mod mcp;
 mod web;
 
 use cobblestone_core as storage;
@@ -82,6 +83,15 @@ enum Command {
         #[arg(short, long, default_value_t = 3000)]
         port: u16,
     },
+    /// Serve one existing vault to a local MCP client over stdio
+    Mcp {
+        /// Vault folder to expose, independent of the current desktop project
+        #[arg(long)]
+        vault: std::path::PathBuf,
+        /// Enable creation and revision-checked edits of Markdown notes
+        #[arg(long)]
+        allow_write: bool,
+    },
     /// Open or create today's daily note (Periodic Notes)
     Today,
     /// Manage first-party plugins
@@ -144,6 +154,7 @@ async fn main() -> Result<()> {
         return interactive::run(storage::Store::init()?);
     }
     let command = match cli.command {
+        Some(Command::Mcp { vault, allow_write }) => return mcp::run(vault, allow_write).await,
         Some(Command::Project { action }) => {
             return match action {
                 ProjectCmd::List => commands::cmd_project_list(),
@@ -175,7 +186,7 @@ async fn main() -> Result<()> {
             PluginCmd::Commands => commands::cmd_plugin_commands(&store),
             PluginCmd::Run { id } => commands::cmd_plugin_run(&store, &id),
         },
-        Some(Command::Project { .. }) => unreachable!(),
+        Some(Command::Project { .. } | Command::Mcp { .. }) => unreachable!(),
         Some(Command::Omni { query, limit }) => commands::cmd_omni(&store, &query, limit),
     }
 }
