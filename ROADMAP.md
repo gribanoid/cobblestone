@@ -123,8 +123,9 @@ notes can be restored from the client or the graphical app.
 
 The shared UI includes the file tree, drag and drop, editor modes, command palette, projects and attachments. Open files appear in tabs. The magnifier opens vault search, and `⌘O` (macOS) or `Ctrl+O` (Windows and Linux) finds a file by name or path.
 
-The sidebar remembers its width. New tabs offer quick actions and recent
-notes. The UI previews affected wikilinks before renaming or moving a note.
+The sidebar remembers its width. New tabs offer quick actions, and the file
+switcher shows recent notes first. The UI previews affected wikilinks before
+renaming or moving a note.
 
 **Next:** Graph view and plugin availability in the web interface.
 

@@ -113,7 +113,7 @@ Desktop and browser share the same **Dioxus** UI (`cobblestone-ui`). Desktop cal
 
 **Features:**
 
-- Open files in tabs. **+** opens **New note**, **Go to file**, **Command palette** and up to three recent notes from the current vault.
+- Open files in tabs. **+** opens a blank tab with **New note**, **Go to file** and **Command palette**. **Go to file** lists recent notes first.
 - The folder button shows the file tree. The magnifier opens vault search with highlighted matches and excerpts.
 - The file tree keeps each item on one line. Hover over a clipped title to see its full path. Drag the sidebar divider or focus it and use the arrow keys. Double-click or press Enter to reset the saved width.
 - Folders — create, rename, move, delete (with confirmation)
