@@ -13,6 +13,41 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
+/// Return a bounded excerpt around the first match of any lowercased term.
+pub fn search_snippet(text: &str, terms: &[String]) -> String {
+    for line in text.lines().map(str::trim) {
+        let lower = line.to_lowercase();
+        let Some(offset) = terms
+            .iter()
+            .filter(|term| !term.is_empty())
+            .filter_map(|term| lower.find(term))
+            .min()
+        else {
+            continue;
+        };
+        let mut bytes = 0;
+        let position = line
+            .chars()
+            .take_while(|c| {
+                bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                bytes <= offset
+            })
+            .count();
+        let start = position.saturating_sub(12);
+        let mut chars = line.chars().skip(start);
+        let mut snippet = String::new();
+        if start > 0 {
+            snippet.push('…');
+        }
+        snippet.extend(chars.by_ref().take(118));
+        if chars.next().is_some() {
+            snippet.push('…');
+        }
+        return snippet;
+    }
+    String::new()
+}
+
 /// Tokenize for search: whitespace + camelCase / snake_case splits.
 pub fn tokenize(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
@@ -124,38 +159,17 @@ impl SearchIndex {
             }
         }
 
-        let mut hits: Vec<_> = scores
+        let mut ranked: Vec<_> = scores.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        ranked
             .into_iter()
-            .map(|(path, score)| {
-                let snippet = self
-                    .docs
-                    .get(&path)
-                    .map(|c| {
-                        c.lines()
-                            .find(|l| {
-                                let lower = l.to_lowercase();
-                                terms.iter().any(|t| lower.contains(t))
-                            })
-                            .unwrap_or("")
-                            .chars()
-                            .take(120)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                SearchHit {
-                    path,
-                    score,
-                    snippet,
-                }
+            .take(limit)
+            .map(|(path, score)| SearchHit {
+                snippet: search_snippet(&self.docs[&path], &terms),
+                path,
+                score,
             })
-            .collect();
-        hits.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        hits.truncate(limit);
-        hits
+            .collect()
     }
 }
 
@@ -223,6 +237,44 @@ pub fn search_vault(app: &App, query: &str, limit: usize) -> PluginResult<Vec<Se
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_keeps_a_match_late_in_a_unicode_line() {
+        let text = format!("Title\n{}ПоИсК {}", "İ🪨".repeat(90), "ж".repeat(200));
+        let snippet = search_snippet(&text, &["поиск".into()]);
+        assert!(snippet.starts_with(&format!("…{}ПоИсК", "İ🪨".repeat(6))));
+        assert!(snippet.ends_with('…'));
+        assert!(snippet.chars().count() <= 120);
+    }
+
+    #[test]
+    fn snippet_uses_the_first_matching_line_and_keeps_literal_text() {
+        let text = "Title\r\n  <script>Rust & HTML</script>  \r\nRust";
+        assert_eq!(
+            search_snippet(text, &["html".into(), "rust".into()]),
+            "<script>Rust & HTML</script>"
+        );
+        assert!(search_snippet(text, &["absent".into()]).is_empty());
+        assert!(search_snippet(text, &[String::new()]).is_empty());
+    }
+
+    #[test]
+    fn equal_scores_use_stable_path_order_before_limiting_results() {
+        let mut index = SearchIndex::default();
+        for path in ["b.md", "a.md"] {
+            index.docs.insert(path.into(), "Rust".into());
+            index
+                .postings
+                .entry("rust".into())
+                .or_default()
+                .insert(path.into(), 1);
+        }
+        let hits = index.search("Rust", 1);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "a.md");
+        assert_eq!(hits[0].snippet, "Rust");
+        assert!(index.search("Rust", 0).is_empty());
+    }
 
     #[test]
     fn tokenize_camel_and_snake() {

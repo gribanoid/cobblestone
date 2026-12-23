@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use cobblestone_core::{ProjectsConfig, Store, attachment_mime_type};
 use cobblestone_plugin_host::{SharedPluginHost, bootstrap_builtins_shared};
+use cobblestone_plugin_omnisearch::search_snippet;
 
 use super::VaultBackend;
 use crate::models::{NoteContent, NoteGraph, NoteInfo, TrashEntry, VaultNode};
@@ -134,9 +135,18 @@ impl VaultBackend for DirectStore {
 
     async fn search_notes(&self, query: &str) -> Result<Vec<NoteInfo>, String> {
         self.with_store(|s| {
-            s.search(query)
-                .map(|results| results.iter().map(|(n, _)| NoteInfo::from(n)).collect())
-                .map_err(|e| e.to_string())
+            let results = s.search(query).map_err(|e| e.to_string())?;
+            let terms = [query.to_lowercase()];
+            Ok(results
+                .into_iter()
+                .map(|(mut note, lines)| {
+                    note.preview = lines
+                        .first()
+                        .map(|s| search_snippet(s, &terms))
+                        .unwrap_or_default();
+                    NoteInfo::from(&note)
+                })
+                .collect())
         })
     }
 
@@ -292,6 +302,20 @@ fn base64_encode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod project_tests {
     use super::*;
+
+    #[test]
+    fn search_previews_keep_the_matching_line_without_changing_note_content() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::with_root(root.path().to_owned()).unwrap();
+        let content = "# План\nВведение\nПодробности\nВажная строка";
+        store.write("План", content).unwrap();
+        let backend = DirectStore::new(store);
+        futures::executor::block_on(async {
+            let notes = backend.search_notes("ВАЖНАЯ").await.unwrap();
+            assert_eq!(notes[0].preview, "Важная строка");
+            assert_eq!(backend.get_note("План").await.unwrap().content, content);
+        });
+    }
 
     #[test]
     fn unavailable_projects_do_not_switch_or_recreate_missing_folders() {

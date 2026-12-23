@@ -12,6 +12,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use cobblestone_core::{Note, Store, attachment_mime_type};
+use cobblestone_plugin_omnisearch::search_snippet;
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -353,7 +354,17 @@ async fn api_search(
 ) -> impl IntoResponse {
     match store.search(&q.query) {
         Ok(results) => {
-            let list: Vec<NoteInfo> = results.iter().map(|(n, _)| NoteInfo::from(n)).collect();
+            let terms = [q.query.to_lowercase()];
+            let list: Vec<_> = results
+                .into_iter()
+                .map(|(mut note, lines)| {
+                    note.preview = lines
+                        .first()
+                        .map(|s| search_snippet(s, &terms))
+                        .unwrap_or_default();
+                    NoteInfo::from(&note)
+                })
+                .collect();
             (StatusCode::OK, Json(list)).into_response()
         }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
@@ -459,6 +470,38 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn search_preview_contains_the_actual_match_beyond_the_note_intro() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::with_root(dir.path().to_path_buf()).unwrap());
+        let content = format!(
+            "# Plan\nIntro\nDetails\n{}Needle & <html>",
+            "🪨".repeat(150)
+        );
+        store.write("Plan", &content).unwrap();
+        let response = api_router()
+            .with_state(store)
+            .oneshot(
+                Request::get("/search?query=NEEDLE")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let results: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(results[0]["slug"], "Plan");
+        assert!(
+            results[0]["preview"]
+                .as_str()
+                .unwrap()
+                .ends_with("Needle & <html>")
+        );
+    }
 
     #[tokio::test]
     async fn http_trash_restores_a_note_to_its_original_path() {
