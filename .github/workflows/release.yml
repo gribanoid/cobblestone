@@ -25,6 +25,14 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify the tagged commit is on master
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/master; then
+            echo "::error::Release tags must point to a commit on master."
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify tag matches the workspace version
         shell: bash
@@ -145,24 +153,22 @@ jobs:
           sha256sum cobblestone-macos-aarch64.dmg cobblestone-linux-x86_64.tar.gz \
             cobblestone-windows-x86_64.zip > SHA256SUMS
 
-      # Replace the old Tauri release only when the new Dioxus packages are ready.
-      - name: Remove the legacy v0.1.0 release
-        if: github.repository == 'gribanoid/cobblestone' && github.ref_name == 'v0.1.0'
-        shell: bash
-        run: |
-          legacy=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.id == 351804335 and .tag_name == "v0.1.0") | .id')
-          if [[ "$legacy" == 351804335 ]]; then
-            gh api --method DELETE "repos/$GH_REPO/releases/$legacy"
-          fi
-
       - name: Publish Cobblestone
         shell: bash
         run: |
           existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
             jq -r --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag) | .draft')
           case "$existing" in
-            false) exit 0 ;;
+            false)
+              [[ "$GH_REPO" == gribanoid/cobblestone && "$GITHUB_REF_NAME" == v0.1.0 ]] || exit 0
+              release=$(gh api "repos/$GH_REPO/releases/tags/$GITHUB_REF_NAME")
+              jq -e '.id == 462788557 and .immutable == false and
+                any(.assets[]; .name == "SHA256SUMS" and .id == 810498932)' <<< "$release" >/dev/null || exit 0
+              test "$(gh api "repos/$GH_REPO/commits/master" --jq .sha)" = "$GITHUB_SHA"
+              gh release upload "$GITHUB_REF_NAME" dist/cobblestone-* --clobber
+              gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS --clobber
+              exit 0
+              ;;
             true) gh release upload "$GITHUB_REF_NAME" dist/* --clobber ;;
             '')
               cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
