@@ -45,7 +45,13 @@ make macos-bundle    # macOS application: target/macos/Cobblestone.app
 make macos-dmg       # macOS disk image: target/macos/cobblestone-macos-<arch>.dmg
 ```
 
-**GitHub release:** push a `vMAJOR.MINOR.PATCH` tag that matches the Cargo workspace version. GitHub Actions runs CI on the tagged commit and publishes the macOS, Linux, and Windows packages with `SHA256SUMS` after all jobs pass. Extract the complete Linux or Windows archive before running Cobblestone so the executable can find its assets. The Linux package is built on Ubuntu 24.04. See [GitHub Releases](https://github.com/gribanoid/cobblestone/releases).
+### Branches and releases
+
+Push development work to `develop` and target it with pull requests. Reserve `master` for releases. CI runs on pull requests and pushes to both branches.
+
+To release, merge the tested changes from `develop` into `master` and push a `vMAJOR.MINOR.PATCH` tag on the release commit. GitHub Actions checks that the tagged commit belongs to the history of `master` and that the tag matches the Cargo workspace version. Once all checks pass, it publishes the macOS, Linux and Windows packages with `SHA256SUMS` to [GitHub Releases](https://github.com/gribanoid/cobblestone/releases).
+
+Extract the complete Linux or Windows archive before running Cobblestone so the executable can find its assets. The Linux package is built on Ubuntu 24.04.
 
 **Notarized macOS build:** the publisher can provide a Developer ID Application signing identity and a [notarytool keychain profile](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) to produce a DMG that Gatekeeper can verify.
 
