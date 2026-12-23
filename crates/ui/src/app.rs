@@ -10,7 +10,7 @@ use crate::components::commands::{BuiltinCommand, apple_shortcuts, is_primary_mo
 use crate::components::workspace::TabStrip;
 use crate::components::{ContextMenu, DragPreview, EditorArea, Modals, RightPanel, Sidebar};
 use crate::ops::{AppOp, spawn_ops};
-use crate::state::{AppCtx, EditorPreferences};
+use crate::state::{AppCtx, EditorPreferences, ReadingTarget};
 use crate::util::decode_base64;
 use crate::workspace_tabs::TabFile;
 
@@ -37,11 +37,8 @@ struct PasteImageReply {
 #[derive(Deserialize)]
 struct WikilinkNavReq {
     slug: String,
-}
-
-#[derive(Serialize)]
-struct WikilinkNavAck {
-    ok: bool,
+    fragment: Option<String>,
+    editor_revision: u64,
 }
 
 /// Root component — follows the Dioxus 0.7 app pattern:
@@ -143,21 +140,21 @@ pub fn App() -> Element {
         });
     });
 
-    // Reading-view [[wikilink]] clicks → open note.
-    use_hook(move || {
-        let ops = ops;
+    let link_listener = use_hook(move || {
+        let mut eval = document::eval(include_str!("../assets/wikilink_nav.js"));
         spawn(async move {
-            let mut eval = document::eval(include_str!("../assets/wikilink_nav.js"));
-            loop {
-                let Ok(req) = eval.recv::<WikilinkNavReq>().await else {
-                    break;
-                };
-                if !req.slug.is_empty() {
-                    ops.send(AppOp::OpenNote(req.slug));
-                }
-                let _ = eval.send(WikilinkNavAck { ok: true });
+            while let Ok(req) = eval.recv::<WikilinkNavReq>().await {
+                ops.send(AppOp::FollowLink {
+                    slug: req.slug,
+                    target: ReadingTarget::from_fragment(req.fragment),
+                    editor_revision: req.editor_revision,
+                });
             }
         });
+        eval
+    });
+    use_drop(move || {
+        let _ = link_listener.send(());
     });
 
     // Initial vault load

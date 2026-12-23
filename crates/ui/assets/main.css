@@ -843,6 +843,12 @@ input, textarea { font: inherit; outline: none; color: inherit }
 .reading-view p  { margin: 0 0 14px }
 .reading-view a  { color: var(--accent); text-decoration: none }
 .reading-view a:hover { text-decoration: underline }
+.reading-view .cb-link-target {
+  background-color: color-mix(in srgb, var(--accent2) 20%, transparent);
+  box-shadow: -3px 0 var(--accent2);
+  border-radius: 2px;
+  scroll-margin-block: 20px;
+}
 .reading-view img.cb-embed-image,
 .reading-view .cb-embed-image {
   display: block;

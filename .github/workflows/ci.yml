@@ -88,14 +88,14 @@ jobs:
           fi
 
   editor:
-    name: Editor DOM bridge
+    name: Editor and reading view
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: node --test crates/editor/tests/bridge.test.cjs
+      - run: make test-js
 
   audit:
     name: Advisories (cargo-deny)

@@ -26,6 +26,11 @@ pub enum AppOp {
     ReloadTree,
     Search,
     OpenNote(String),
+    FollowLink {
+        slug: String,
+        target: crate::state::ReadingTarget,
+        editor_revision: u64,
+    },
     OpenFile {
         file: TabFile,
         new_tab: bool,
@@ -176,6 +181,15 @@ async fn dispatch(
         AppOp::ActivateTab(id) => navigate_tabs(ctx, backend, |tabs| tabs.activate(id)).await,
         AppOp::CloseTab(id) => navigate_tabs(ctx, backend, |tabs| tabs.close(id)).await,
         AppOp::OpenNote(slug) => open_note(ctx, backend, slug).await,
+        AppOp::FollowLink {
+            slug,
+            target,
+            editor_revision,
+        } => {
+            if editor_revision == *ctx.editor_revision.peek() {
+                crate::actions::follow_link(ctx, backend, slug, target).await;
+            }
+        }
         AppOp::CreateNote { title, folder } => create_note(ctx, backend, title, folder).await,
         AppOp::CreateFolder { name, parent } => create_folder(ctx, backend, name, parent).await,
         AppOp::ConfirmRename(value) => confirm_rename(ctx, backend, value).await,
@@ -229,6 +243,80 @@ mod tests {
     use cobblestone_core::Store;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn following_links_keeps_reading_and_rejects_stale_requests() {
+        use crate::state::{EditorMode, ReadingTarget};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::with_root(dir.path().to_owned()).unwrap();
+        store
+            .write("Index", "# Index\n\n[[work/plan#Сроки]]")
+            .unwrap();
+        store
+            .write("work/plan", "# План\n\n## Сроки\n\nDetails ^step")
+            .unwrap();
+        let backend: SharedBackend = Arc::new(DirectStore::new(store));
+        let mut dom = VirtualDom::new(|| {
+            AppCtx::provide();
+            rsx! {}
+        });
+        dom.rebuild_in_place();
+        dom.in_scope(ScopeId::APP, || {
+            let mut ctx = consume_context::<AppCtx>();
+            futures::executor::block_on(async {
+                load_project(ctx, backend.clone()).await;
+                open_note(ctx, backend.clone(), "Index".into()).await;
+                toggle_reading(ctx);
+                let source = *ctx.editor_revision.peek();
+                let jump = |slug: &str, fragment: &str, editor_revision| AppOp::FollowLink {
+                    slug: slug.into(),
+                    target: ReadingTarget::from_fragment(Some(fragment.into())),
+                    editor_revision,
+                };
+                dispatch(
+                    ctx,
+                    backend.clone(),
+                    None,
+                    jump("work/plan", "Сроки", source),
+                )
+                .await;
+                let revision = *ctx.editor_revision.peek();
+                assert_ne!(source, revision);
+                assert_eq!(*ctx.editor_mode.peek(), EditorMode::Reading);
+                assert_eq!(
+                    *ctx.reading_jump.peek(),
+                    Some((revision, ReadingTarget::Heading("Сроки".into())))
+                );
+                ctx.reading_jump.set(None);
+                dispatch(ctx, backend.clone(), None, jump("Index", "Stale", source)).await;
+                assert!(ctx.reading_jump.peek().is_none());
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("work/plan"));
+                dispatch(
+                    ctx,
+                    backend.clone(),
+                    None,
+                    jump("work/plan", "^step", revision),
+                )
+                .await;
+                assert_eq!(
+                    *ctx.reading_jump.peek(),
+                    Some((revision, ReadingTarget::Block("step".into())))
+                );
+                assert_eq!(ctx.tabs.peek().tabs().len(), 2);
+
+                ctx.reading_jump.set(None);
+                ctx.active_content.set("Unsaved work".into());
+                ctx.is_dirty.set(true);
+                std::fs::write(dir.path().join("work/plan.md"), "# External").unwrap();
+                dispatch(ctx, backend, None, jump("Index", "Blocked", revision)).await;
+                assert!(ctx.reading_jump.peek().is_none());
+                assert_eq!(ctx.active_slug.peek().as_deref(), Some("work/plan"));
+                assert_eq!(&*ctx.active_content.peek(), "Unsaved work");
+                assert!(ctx.disk_change.peek().is_some());
+            });
+        });
+    }
 
     #[test]
     fn watcher_delivers_external_changes_after_a_dialog_closes() {

@@ -8,6 +8,24 @@ use crate::models::{NoteContent, NoteGraph, NoteInfo, SearchHit, VaultNode};
 use crate::recent::RecentNotes;
 use crate::theme::Theme;
 
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub enum ReadingTarget {
+    Top,
+    Heading(String),
+    Block(String),
+    Backlink(String),
+}
+
+impl ReadingTarget {
+    pub(crate) fn from_fragment(fragment: Option<String>) -> Self {
+        match fragment {
+            Some(text) if text.starts_with('^') => Self::Block(text[1..].to_owned()),
+            Some(text) if !text.is_empty() => Self::Heading(text),
+            _ => Self::Top,
+        }
+    }
+}
+
 /// Reactive UI state shared via [`use_context`].
 ///
 /// `SharedBackend` is injected separately with
@@ -66,6 +84,7 @@ pub struct AppCtx {
     pub project_revision: Signal<u64>,
     /// Source / Live Preview / Reading (vault-style).
     pub editor_mode: Signal<EditorMode>,
+    pub(crate) reading_jump: Signal<Option<(u64, ReadingTarget)>>,
     pub editor_preferences: Signal<EditorPreferences>,
     /// Current project / vault label (status bar / sidebar).
     pub project_label: Signal<String>,
@@ -113,6 +132,7 @@ impl AppCtx {
             attachment_revision: use_signal(|| 0),
             project_revision: use_signal(|| 0),
             editor_mode: use_signal(EditorMode::default),
+            reading_jump: use_signal(|| None),
             editor_preferences: use_signal(EditorPreferences::default),
             project_label: use_signal(|| "Vault".into()),
         };

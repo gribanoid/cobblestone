@@ -14,7 +14,7 @@ use crate::ops::{AppOp, Ops};
 use crate::recent::{self, RecentNotes};
 use crate::state::{
     AppCtx, ContextAction, ContextMenuItem, ContextMenuState, DeleteKind, DiskChange, DragPayload,
-    ModalState, RenameKind,
+    EditorMode, ModalState, ReadingTarget, RenameKind,
 };
 use crate::timeutil::delay_ms;
 use crate::util::{
@@ -507,14 +507,52 @@ pub async fn open_note(ctx: AppCtx, backend: SharedBackend, slug: String) {
 }
 
 pub(crate) async fn navigate_tabs(
-    mut ctx: AppCtx,
+    ctx: AppCtx,
     backend: SharedBackend,
     change: impl Fn(&mut WorkspaceTabs),
 ) {
+    navigate(ctx, backend, change, None).await;
+}
+
+pub(crate) async fn follow_link(
+    mut ctx: AppCtx,
+    backend: SharedBackend,
+    slug: String,
+    target: ReadingTarget,
+) {
+    if ctx.active_slug.peek().as_ref() != Some(&slug)
+        && !ctx.notes.peek().iter().any(|note| note.slug == slug)
+    {
+        ctx.show_notice("Linked note not found");
+        return;
+    }
+    navigate(
+        ctx,
+        backend,
+        |tabs| tabs.open(TabFile::Note(slug.clone()), true),
+        Some(target),
+    )
+    .await;
+}
+
+async fn navigate(
+    mut ctx: AppCtx,
+    backend: SharedBackend,
+    change: impl Fn(&mut WorkspaceTabs),
+    reading_target: Option<ReadingTarget>,
+) {
+    let jump = |mut ctx: AppCtx, target| {
+        ctx.editor_mode.set(EditorMode::Reading);
+        ctx.reading_jump
+            .set(Some((*ctx.editor_revision.peek(), target)));
+    };
     let mut next = ctx.tabs.peek().clone();
     change(&mut next);
     if next.active_file() == ctx.tabs.peek().active_file() {
         ctx.tabs.set(next);
+        if let Some(target) = reading_target {
+            jump(ctx, target);
+        }
         return;
     }
     let save_and_refresh_tabs = async |next: &mut WorkspaceTabs| {
@@ -551,8 +589,12 @@ pub(crate) async fn navigate_tabs(
     if let Some(note) = note {
         let slug = note.slug.clone();
         apply_disk_note(ctx, note);
-        ctx.editor_mode
-            .set(ctx.editor_preferences.peek().editing_mode());
+        if let Some(target) = reading_target {
+            jump(ctx, target);
+        } else {
+            ctx.editor_mode
+                .set(ctx.editor_preferences.peek().editing_mode());
+        }
         recent::record(ctx, &slug).await;
         refresh_graph(ctx, backend, &slug).await;
     } else {

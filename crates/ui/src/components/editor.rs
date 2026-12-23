@@ -4,7 +4,6 @@ use std::cell::LazyCell;
 use std::collections::HashMap;
 
 use cobblestone_markdown::LinkIndex;
-
 use dioxus::dioxus_core::Task;
 use dioxus::prelude::*;
 
@@ -37,6 +36,27 @@ pub fn EditorArea() -> Element {
     let mut image_revision = use_signal(|| None);
     let mut pending_images = use_signal(|| None::<Task>);
     let image_names = use_memo(move || embed_image_names(&content.read()));
+
+    use_effect(move || {
+        let request = ctx.reading_jump.read().clone();
+        let Some((revision, target)) = request else {
+            return;
+        };
+        ctx.reading_jump.set(None);
+        if revision != *ctx.editor_revision.peek() || *editor_mode.peek() != EditorMode::Reading {
+            return;
+        }
+        spawn(async move {
+            let mut scroll = document::eval(include_str!("../../assets/reading_jump.js"));
+            if scroll.send((revision, target)).is_ok()
+                && let Ok(false) = scroll.recv::<bool>().await
+                && revision == *ctx.editor_revision.peek()
+                && *editor_mode.peek() == EditorMode::Reading
+            {
+                ctx.show_notice("Linked section not found");
+            }
+        });
+    });
 
     use_effect(move || {
         let slug = active.read().clone();
@@ -110,7 +130,13 @@ pub fn EditorArea() -> Element {
         let html = render_note_body(
             &content.read(),
             &|name| image_srcs.read().get(name).cloned(),
-            &|target| index.resolve(target).map(str::to_owned),
+            &|target| {
+                if target.is_empty() {
+                    Some(slug.clone())
+                } else {
+                    index.resolve(target).map(str::to_owned)
+                }
+            },
         );
         #[cfg(feature = "desktop")]
         let html = {
@@ -275,6 +301,7 @@ pub fn EditorArea() -> Element {
                         div {
                             class: "markdown-body reading-view",
                             id: "reading-view",
+                            "data-revision": "{editor_revision}",
                             dangerous_inner_html: "{preview_html}",
                         }
                     },

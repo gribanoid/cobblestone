@@ -1,32 +1,13 @@
-// Clickable [[wikilinks]] in Reading view → Rust opens the note.
-(async function cobblestoneWikilinkNav() {
-  let sending = Promise.resolve();
-
-  document.addEventListener(
-    "click",
-    function (e) {
-      const t = e.target;
-      if (!t || !t.closest) return;
-      const a = t.closest("a.cb-wikilink");
-      if (!a) return;
-      const slug = a.getAttribute("data-slug");
-      if (!slug) return;
-      e.preventDefault();
-      e.stopPropagation();
-      sending = sending.then(async function () {
-        dioxus.send({ slug: slug });
-        try {
-          await dioxus.recv();
-        } catch (_) {}
-      });
-    },
-    true
-  );
-
-  // Keep the dioxus::document::eval channel alive.
-  while (true) {
-    await new Promise(function (r) {
-      setTimeout(r, 60 * 60 * 1000);
-    });
-  }
-})();
+const controller = new AbortController();
+document.addEventListener("click", event => {
+  const link = event.target.closest?.("#reading-view a.cb-wikilink[data-slug]");
+  if (!link) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dioxus.send({
+    slug: link.dataset.slug,
+    fragment: link.dataset.fragment ?? null,
+    editor_revision: Number(link.closest("#reading-view").dataset.revision),
+  });
+}, { capture: true, signal: controller.signal });
+try { await dioxus.recv(); } finally { controller.abort(); }

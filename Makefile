@@ -1,4 +1,4 @@
-.PHONY: help deps desktop desktop-build macos-bundle macos-dmg web web-build tui cli test fmt lint clippy clippy-native clippy-web deny doc ci dx-install
+.PHONY: help deps desktop desktop-build macos-bundle macos-dmg web web-build tui cli test test-js fmt lint clippy clippy-native clippy-web deny doc ci dx-install
 
 DX_VERSION := 0.7.10
 
@@ -91,7 +91,10 @@ cli:
 
 test:
 	cargo test --workspace --locked
-	node --test crates/editor/tests/bridge.test.cjs
+	$(MAKE) test-js
+
+test-js:
+	node --test crates/editor/tests/bridge.test.cjs crates/ui/tests/reading.test.cjs
 
 fmt:
 	cargo fmt --all

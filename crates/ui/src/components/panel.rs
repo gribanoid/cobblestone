@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use crate::models::{LinkedNote, NoteGraph};
 use crate::ops::{AppOp, Ops};
-use crate::state::AppCtx;
+use crate::state::{AppCtx, ReadingTarget};
 use crate::util::note_parent_folder;
 
 #[component]
@@ -89,6 +89,7 @@ pub fn RightPanel() -> Element {
                     title: "Backlinks".to_string(),
                     empty: "No backlinks yet".to_string(),
                     links: g.backlinks,
+                    backlink_to: slug.clone(),
                 }
                 if *tasks_panel.read() {
                     TasksPanelSection {}
@@ -118,8 +119,14 @@ pub fn RightPanel() -> Element {
 }
 
 #[component]
-fn LinkSection(title: String, empty: String, links: Vec<LinkedNote>) -> Element {
+fn LinkSection(
+    title: String,
+    empty: String,
+    links: Vec<LinkedNote>,
+    backlink_to: Option<String>,
+) -> Element {
     let ops = use_context::<Ops>();
+    let revision = *use_context::<AppCtx>().editor_revision.read();
     rsx! {
         section { class: "panel-section",
             h3 { "{title}" }
@@ -131,12 +138,23 @@ fn LinkSection(title: String, empty: String, links: Vec<LinkedNote>) -> Element 
                         {
                             let slug = link.slug.clone();
                             let title = link.title.clone();
+                            let backlink_to = backlink_to.clone();
                             rsx! {
                                 button {
                                     r#type: "button",
                                     class: "panel-link",
                                     "data-slug": "{slug}",
-                                    onclick: move |_| ops.send(AppOp::OpenNote(slug.clone())),
+                                    onclick: move |_| {
+                                        if let Some(target) = &backlink_to {
+                                            ops.send(AppOp::FollowLink {
+                                                slug: slug.clone(),
+                                                target: ReadingTarget::Backlink(target.clone()),
+                                                editor_revision: revision,
+                                            });
+                                        } else {
+                                            ops.send(AppOp::OpenNote(slug.clone()));
+                                        }
+                                    },
                                     "{title}"
                                 }
                             }

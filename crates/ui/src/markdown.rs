@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use cobblestone_markdown::Wikilink;
 use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
 use crate::util::body_for_preview;
@@ -42,24 +43,35 @@ pub(crate) fn render_note_body(
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_WIKILINKS;
     let mut parser = Parser::new_ext(body, options).into_offset_iter();
+    let mut in_code = false;
     let events = std::iter::from_fn(|| {
         let (event, range) = parser.next()?;
-        let raw = &body[range];
+        let raw = &body[range.clone()];
+        match &event {
+            Event::Start(Tag::CodeBlock(_)) => in_code = true,
+            Event::End(TagEnd::CodeBlock) => in_code = false,
+            Event::Text(text) if !in_code && raw.contains('^') => {
+                if let Some(marker) = render_block_marker(body, range, text) {
+                    return Some(Event::InlineHtml(marker.into()));
+                }
+            }
+            _ => {}
+        }
         let (end, replacement) = match event {
             Event::Start(Tag::Link {
                 link_type: LinkType::WikiLink { .. },
                 ..
             }) => {
-                let inner = raw
-                    .strip_prefix("[[")
-                    .and_then(|text| text.strip_suffix("]]"));
-                let replacement = inner.and_then(|text| {
-                    let (target, label) = split_wikilink_target(text);
-                    let slug = resolve_wikilink(target)?;
+                let replacement = Wikilink::parse(raw).and_then(|link| {
+                    let slug = resolve_wikilink(link.note)?;
+                    let fragment = link.fragment.map_or_else(String::new, |fragment| {
+                        format!(r#" data-fragment="{}""#, html_escape_attr(fragment))
+                    });
                     Some(format!(
-                        r##"<a class="cb-wikilink" href="#" data-slug="{}">{}</a>"##,
+                        r##"<a class="cb-wikilink" href="#" data-slug="{}"{}>{}</a>"##,
                         html_escape_attr(&slug),
-                        html_escape_text(label),
+                        fragment,
+                        html_escape_text(link.label),
                     ))
                 });
                 (TagEnd::Link, replacement)
@@ -91,21 +103,31 @@ pub(crate) fn render_note_body(
     clean_html(&html_out)
 }
 
-fn split_wikilink_target(inner: &str) -> (&str, &str) {
-    let inner = inner.trim();
-    // Drop heading / block anchors for navigation: Note#heading → Note
-    let target_part = inner.split_once('|').map(|(t, _)| t).unwrap_or(inner);
-    let target = target_part
-        .split(['#', '^'])
-        .next()
-        .unwrap_or(target_part)
-        .trim();
-    let label = if let Some((_, alias)) = inner.split_once('|') {
-        alias.trim()
-    } else {
-        target
-    };
-    (target, if label.is_empty() { target } else { label })
+fn render_block_marker(body: &str, range: std::ops::Range<usize>, text: &str) -> Option<String> {
+    let (prefix, id) = text.trim_end().rsplit_once('^')?;
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return None;
+    }
+    let raw = body[range.clone()].trim_end();
+    let marker = raw.strip_suffix(id)?.strip_suffix('^')?;
+    let before = &body[..range.start + marker.len()];
+    let after = body[range.end..].split('\n').next().unwrap_or_default();
+    if before
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace())
+        || !after.trim().is_empty()
+    {
+        return None;
+    }
+    Some(format!(
+        r#"{}<span data-cb-block="{id}"></span>"#,
+        html_escape_text(prefix.trim_end())
+    ))
 }
 
 fn html_escape_text(s: &str) -> String {
@@ -170,7 +192,11 @@ fn clean_html(html: &str) -> String {
         .set_tag_attribute_value("input", "type", "checkbox")
         .set_tag_attribute_value("input", "disabled", "")
         .add_tag_attributes("img", ["src", "alt", "width", "height", "class"])
-        .add_tag_attributes("a", ["href", "class", "data-slug", "title"])
+        .add_tag_attributes(
+            "a",
+            ["href", "class", "data-slug", "data-fragment", "title"],
+        )
+        .add_tag_attributes("span", ["data-cb-block"])
         .add_allowed_classes("code", ["language-tasks"])
         .url_schemes(SCHEMES.clone())
         .clean(html)
@@ -243,6 +269,39 @@ mod tests {
         assert!(html.contains("<img"));
         assert!(html.contains("Photo.png"));
         assert!(html.contains("width=\"400\""));
+    }
+
+    #[test]
+    fn fragments_survive_rendering_without_becoming_html() {
+        let html = render_note_body(
+            r#"[[#Тема]] [[Plan#^шаг-1|В начало]] [[Plan#" onclick="bad|<img>]]"#,
+            &|_| None,
+            &|note| Some(if note.is_empty() { "Here" } else { note }.into()),
+        );
+        assert!(html.contains("data-slug=\"Here\""));
+        assert!(html.contains("data-fragment=\"Тема\""));
+        assert!(html.contains(">#Тема</a>"));
+        assert!(html.contains("data-fragment=\"^шаг-1\""));
+        assert!(html.contains(">В начало</a>"));
+        assert!(html.contains("&lt;img&gt;"));
+        assert!(!html.contains(" onclick=\""));
+    }
+
+    #[test]
+    fn only_trailing_markers_outside_code_are_anchors() {
+        let html = render_note_body(
+            "План **на сегодня** ^шаг-1\r\n\r\n- Item ^todo\n\n> Quote\n\n^quote\n\n\
+             x^2 and ^middle words\n\n\\^escaped\n\n`^inline`\n\n```\nText ^example\n```\n",
+            &|_| None,
+            &|_| None,
+        );
+        assert_eq!(html.matches("data-cb-block=").count(), 3, "{html}");
+        for id in ["шаг-1", "todo", "quote"] {
+            assert!(html.contains(&format!("data-cb-block=\"{id}\"")));
+        }
+        for literal in ["x^2", "^middle", "^escaped", "^inline", "^example"] {
+            assert!(html.contains(literal));
+        }
     }
 
     #[test]
