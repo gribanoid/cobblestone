@@ -1,0 +1,9 @@
+[package]
+name = "cobblestone-markdown"
+description = "Markdown links shared by the vault and reading view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }

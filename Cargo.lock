@@ -684,9 +684,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "cobblestone-markdown",
  "dirs 5.0.1",
  "filetime",
- "pulldown-cmark",
  "rustix 1.1.6",
  "serde",
  "tempfile",
@@ -709,6 +709,13 @@ dependencies = [
  "arboard",
  "dioxus",
  "image",
+]
+
+[[package]]
+name = "cobblestone-markdown"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
 ]
 
 [[package]]
@@ -807,6 +814,7 @@ dependencies = [
  "async-trait",
  "cobblestone-core",
  "cobblestone-editor",
+ "cobblestone-markdown",
  "cobblestone-plugin-api",
  "cobblestone-plugin-host",
  "cobblestone-plugin-omnisearch",

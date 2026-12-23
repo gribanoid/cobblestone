@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
+use std::cell::LazyCell;
 use std::collections::HashMap;
+
+use cobblestone_markdown::LinkIndex;
 
 use dioxus::dioxus_core::Task;
 use dioxus::prelude::*;
@@ -13,7 +16,6 @@ use crate::components::md_editor::MarkdownEditor;
 use crate::components::workspace::NewTab;
 use crate::icons::{IconBookOpen, IconPanelRight, IconPencil, IconSunMoon};
 use crate::markdown::{embed_image_names, render_note_body};
-use crate::models::NoteInfo;
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, DiskChange, EditorMode, ModalState};
 
@@ -97,11 +99,19 @@ pub fn EditorArea() -> Element {
     let editor_revision = *ctx.editor_revision.read();
     let note_key = format!("{slug}:{editor_revision}");
     let preview_html = if mode == EditorMode::Reading {
-        let body = content.read().clone();
-        let srcs = image_srcs.read().clone();
-        let notes = ctx.notes.read().clone();
-        let resolve = |target: &str| -> Option<String> { resolve_note_slug(&notes, target) };
-        let html = render_note_body(&body, &|name| srcs.get(name).cloned(), &resolve);
+        let notes = ctx.notes.read();
+        let index = LazyCell::new(|| {
+            LinkIndex::new(
+                notes
+                    .iter()
+                    .map(|note| (note.slug.as_str(), note.title.as_str())),
+            )
+        });
+        let html = render_note_body(
+            &content.read(),
+            &|name| image_srcs.read().get(name).cloned(),
+            &|target| index.resolve(target).map(str::to_owned),
+        );
         #[cfg(feature = "desktop")]
         let html = {
             use cobblestone_plugin_host::SharedPluginHost;
@@ -275,28 +285,4 @@ pub fn EditorArea() -> Element {
             }
         }
     }
-}
-
-fn resolve_note_slug(notes: &[NoteInfo], target: &str) -> Option<String> {
-    let target = target.trim().to_lowercase();
-    if target.is_empty() {
-        return None;
-    }
-    let matches = |name: &str| {
-        if name.is_ascii() {
-            name.eq_ignore_ascii_case(&target)
-        } else {
-            name.to_lowercase() == target
-        }
-    };
-    notes
-        .iter()
-        .find(|note| matches(&note.slug))
-        .or_else(|| notes.iter().find(|note| matches(&note.title)))
-        .or_else(|| {
-            notes
-                .iter()
-                .find(|note| note.slug.rsplit('/').next().is_some_and(matches))
-        })
-        .map(|note| note.slug.clone())
 }

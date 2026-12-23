@@ -58,6 +58,7 @@ arboard = { version = "3", optional = true }
 tempfile = { version = "3", optional = true }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"], optional = true }
 cobblestone-editor = { path = "../editor" }
+cobblestone-markdown = { path = "../markdown" }
 
 [dev-dependencies]
 tempfile = "3"
