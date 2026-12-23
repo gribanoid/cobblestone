@@ -28,7 +28,7 @@ pub struct Options {
     /// Enable creation and revision-checked edits of Markdown notes
     #[arg(long)]
     allow_write: bool,
-    /// Enable moving notes to Trash, listing deleted notes and restoring them
+    /// Enable Trash and note restoration (requires --allow-write)
     #[arg(long, requires = "allow_write")]
     allow_delete: bool,
 }

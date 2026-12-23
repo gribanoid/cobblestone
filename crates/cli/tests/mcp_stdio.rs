@@ -493,3 +493,59 @@ fn links_report_real_references_in_both_directions_and_page_by_path() {
         assert!(cb.call("get_note_links", json!({"path":path})).is_err());
     }
 }
+
+#[test]
+fn excerpts_preserve_line_endings_and_track_the_whole_note_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Log.md");
+    let original = "# Дневник\r\n\r\nПлан 🪨\nИтог";
+    fs::write(&file, original).unwrap();
+    let mut cb = Server::start(dir.path(), true);
+    let full = cb.call("read_note", json!({"path":"Log.md"})).unwrap();
+    assert_eq!(full["content"], original);
+    let first = cb
+        .call("read_note", json!({"path":"Log.md","limit":1}))
+        .unwrap();
+    assert_eq!(first["content"], "# Дневник\r\n");
+    assert_eq!(first["start_line"], 1);
+    assert_eq!(first["total_lines"], 4);
+    let middle = cb
+        .call(
+            "read_note",
+            json!({"path":"Log.md","start_line":first["next_line"],"limit":2}),
+        )
+        .unwrap();
+    assert_eq!(middle["content"], "\r\nПлан 🪨\n");
+    assert_eq!(middle["revision"], full["revision"]);
+    let last = cb
+        .call(
+            "read_note",
+            json!({"path":"Log.md","start_line":middle["next_line"]}),
+        )
+        .unwrap();
+    assert_eq!(last["content"], "Итог");
+    assert_eq!(last.get("next_line"), Some(&Value::Null));
+
+    for (line, limit) in [(0, 1), (5, 1), (1, 0), (1, 501)] {
+        assert!(
+            cb.call(
+                "read_note",
+                json!({"path":"Log.md","start_line":line,"limit":limit})
+            )
+            .is_err()
+        );
+    }
+    let changed = format!("{original}!");
+    fs::write(&file, &changed).unwrap();
+    let patch = json!({"path":"Log.md","expected_revision":middle["revision"],"old_text":"План","new_text":"Цели"});
+    assert!(cb.call("patch_note", patch).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+
+    fs::write(&file, "").unwrap();
+    let empty = cb
+        .call("read_note", json!({"path":"Log.md","start_line":1}))
+        .unwrap();
+    assert_eq!(empty["content"], "");
+    assert_eq!(empty["total_lines"], 0);
+    assert_eq!(empty.get("next_line"), Some(&Value::Null));
+}

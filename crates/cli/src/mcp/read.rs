@@ -17,6 +17,10 @@ struct Search {
 #[serde(deny_unknown_fields)]
 struct Read {
     path: String,
+    #[schemars(range(min = 1))]
+    start_line: Option<usize>,
+    #[schemars(range(min = 1, max = 500))]
+    limit: Option<usize>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -35,6 +39,39 @@ fn summary(id: &str, title: &str) -> Value {
 fn links_page(mut links: Vec<LinkedNote>, page: &Page) -> Result<Value> {
     links.sort_unstable_by(|a, b| a.slug.cmp(&b.slug));
     page.render(links, |note| summary(&note.slug, &note.title))
+}
+
+fn read_markdown(store: &Store, args: Read) -> Result<Value> {
+    let id = note_id(&args.path)?;
+    let start = args.start_line.unwrap_or(1);
+    let limit = args.limit.unwrap_or(100);
+    ensure!(start > 0, "Line numbers start at 1");
+    ensure!(
+        (1..=500).contains(&limit),
+        "Line limit must be between 1 and 500"
+    );
+    let content = store.read(&id).context("Note not found or inaccessible")?;
+    let mut result = json!({"path": format!("{id}.md"), "revision": revision(&id, &content)});
+    if args.start_line.is_none() && args.limit.is_none() {
+        result["content"] = content.into();
+        return Ok(result);
+    }
+
+    let total = content.lines().count();
+    ensure!(
+        start <= total.max(1),
+        "start_line is past the end of the note"
+    );
+    let excerpt: String = content
+        .split_inclusive('\n')
+        .skip(start - 1)
+        .take(limit)
+        .collect();
+    result["content"] = excerpt.into();
+    result["start_line"] = start.into();
+    result["total_lines"] = total.into();
+    result["next_line"] = json!((start + limit <= total).then_some(start + limit));
+    Ok(result)
 }
 
 #[tool_router(router = read_tools, vis = "pub(super)")]
@@ -79,20 +116,12 @@ impl Notes {
     }
 
     #[tool(
-        description = "Read a note by vault-relative path, including its full Markdown and current revision for editing or deletion.",
+        description = "Read Markdown and the whole-note revision. Omit start_line and limit for the full note. For excerpts, lines start at 1, limit defaults to 100 (max 500), and next_line is null at the end. Use patch_note for local edits.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn read_note(&self, Parameters(args): Parameters<Read>) -> CallToolResult {
-        self.with_vault(move |store| {
-            let id = note_id(&args.path)?;
-            let content = store.read(&id).context("Note not found or inaccessible")?;
-            Ok(json!({
-                "path": format!("{id}.md"),
-                "revision": revision(&id, &content),
-                "content": content,
-            }))
-        })
-        .await
+        self.with_vault(move |store| read_markdown(store, args))
+            .await
     }
 
     #[tool(
