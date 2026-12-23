@@ -18,8 +18,7 @@
   --backdrop:  rgba(0, 0, 0, .55);
   --workspace-bar-height: 38px;
   --right-panel-w: 240px;
-  --tree-indent: 16px;
-  --tree-guide: color-mix(in srgb, var(--muted) 20%, transparent);
+  --tree-indent: 15px;
 }
 html[data-theme="light"],
 body[data-theme="light"],
@@ -265,18 +264,18 @@ input, textarea { font: inherit; outline: none; color: inherit }
   padding-left: 20px;
 }
 .tree-children {
-  margin-left: calc(var(--tree-indent) - 3px);
-  padding-left: 2px;
-  border-left: 1px solid var(--tree-guide);
+  margin-left: var(--tree-indent);
 }
 .tree-folder, .tree-note, .tree-file {
   position: relative;
-  display: flex; align-items: flex-start; gap: 6px;
-  min-height: 28px; padding: 5px 7px 5px 5px;
-  cursor: pointer; border-left: 2px solid transparent; border-radius: 5px;
+  display: flex; align-items: center; gap: 4px;
+  width: 100%; height: 28px; padding: 0 7px 0 3px;
+  background: none; text-align: left;
+  border-left: 2px solid transparent; border-radius: 5px;
   font-size: 13px; font-weight: 400; line-height: 18px;
-  color: color-mix(in srgb, var(--text) 76%, var(--subtext));
+  color: color-mix(in srgb, var(--text) 62%, var(--subtext));
 }
+.tree-note { padding-left: 21px }
 .tree-folder:hover, .tree-note:hover, .tree-file:hover {
   background: color-mix(in srgb, var(--surface2) 76%, transparent); color: var(--text);
 }
@@ -314,39 +313,27 @@ input, textarea { font: inherit; outline: none; color: inherit }
   border-radius: 4px;
 }
 .tree-note.active, .tree-file.active {
-  color: var(--text); font-weight: 500;
+  color: var(--text);
   background: color-mix(in srgb, var(--accent) 17%, var(--surface));
 }
-.active > .tree-note-icon { color: var(--accent); opacity: 1 }
-.tree-chevron {
-  flex: 0 0 12px; height: 18px; margin-right: -2px;
+.tree-chevron, .tree-file-icon {
+  flex: 0 0 14px; width: 14px; height: 18px;
   display: grid; place-items: center;
   color: var(--muted);
 }
-.tree-chevron svg.lucide {
-  width: 14px; height: 14px;
+.tree-chevron svg.lucide, .tree-file-icon svg.lucide {
+  width: 13px; height: 13px;
   stroke: currentColor;
   transition: transform .15s ease;
 }
 .tree-folder.expanded .tree-chevron svg.lucide {
   transform: rotate(90deg);
 }
-.tree-folder-icon,
-.tree-note-icon {
-  flex: 0 0 14px; width: 14px; height: 18px;
-  display: grid; place-items: center;
-  color: var(--muted); opacity: .8;
-}
-.tree-folder-icon { color: var(--subtext); opacity: .95 }
 .tree-folder-name, .tree-note-title {
   flex: 1; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.tree-note-title {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-.tree-folder-name { color: var(--text); font-weight: 500; white-space: nowrap }
+.tree-folder-name { color: var(--text); font-weight: 500 }
 .note-item {
   display: grid; width: 100%; text-align: start; background: transparent;
   padding: 6px 10px; cursor: pointer;

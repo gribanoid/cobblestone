@@ -8,7 +8,7 @@ use crate::actions::{
     toggle_folder,
 };
 use crate::backend::SharedBackend;
-use crate::icons::{IconChevron, IconFile, IconFolder, IconImage};
+use crate::icons::{IconChevron, IconImage};
 use crate::models::VaultNode;
 use crate::ops::{AppOp, Ops};
 use crate::state::{AppCtx, DragPayload, DragState};
@@ -124,7 +124,8 @@ fn FileNode(name: String, path: String) -> Element {
     let previewable = ext != "PDF";
 
     rsx! {
-        div {
+        button {
+            r#type: "button",
             class: if ctx.tabs.read().active_file().is_some_and(|file| matches!(file, crate::workspace_tabs::TabFile::Attachment(active) if active == &path)) { "tree-file active" } else { "tree-file" },
             title: "{path}",
             onmouseenter: {
@@ -165,11 +166,11 @@ fn FileNode(name: String, path: String) -> Element {
                     );
                 }
             },
-            span { class: "tree-note-icon", IconImage {} }
+            span { class: "tree-file-icon", aria_hidden: "true", IconImage {} }
             span { class: "tree-note-title", "{stem}" }
             span { class: "tree-file-ext", "{ext}" }
             if let Some((src, x, y)) = preview() {
-                div {
+                span {
                     class: "tree-file-preview",
                     style: "left: {x + 24.0}px; top: {y - 20.0}px",
                     img { src: "{src}", alt: "{name}" }
@@ -225,9 +226,11 @@ fn FolderNode(
         div {
             class: "tree-folder-wrap",
             "data-drop-folder": "{path}",
-            div {
+            button {
+                r#type: "button",
                 class: "{class}",
                 title: "{path}",
+                aria_expanded: is_open,
                 draggable: "true",
                 ondragstart: {
                     let path = path.clone();
@@ -287,8 +290,7 @@ fn FolderNode(
                         );
                     }
                 },
-                span { class: "tree-chevron", IconChevron {} }
-                span { class: "tree-folder-icon", IconFolder {} }
+                span { class: "tree-chevron", aria_hidden: "true", IconChevron {} }
                 span { class: "tree-folder-name", "{name}" }
             }
             if is_open {
@@ -333,10 +335,16 @@ fn NoteNode(
         c
     };
 
+    let tooltip = if slug.rsplit('/').next() == Some(&title) {
+        format!("{slug}.md")
+    } else {
+        format!("{title}\n{slug}.md")
+    };
     rsx! {
-        div {
+        button {
+            r#type: "button",
             class: "{class}",
-            title: "{title}\n{slug}.md",
+            title: "{tooltip}",
             aria_current: if is_active { "page" } else { "false" },
             draggable: "true",
             ondragstart: {
@@ -373,7 +381,6 @@ fn NoteNode(
                     );
                 }
             },
-            span { class: "tree-note-icon", IconFile {} }
             span { class: "tree-note-title", "{title}" }
         }
     }
